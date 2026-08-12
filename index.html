@@ -7,13 +7,19 @@
   <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;700&display=swap');
     body {
       margin: 0;
       padding: 0;
-      background: #F2EFE9;
+      background: var(--bg, #F2EFE9);
       font-family: 'Heebo', sans-serif;
+      transition: background 0.3s ease;
+    }
+    body.dark-mode {
+      --bg: #1A1B1E;
     }
   </style>
 </head>
@@ -21,9 +27,9 @@
   <div id="root"></div>
 
   <script type="text/babel">
-    const { useState, useEffect, useMemo } = React;
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
-    // SVG Icons replacement for lucide-react
+    // SVG Icons
     const Plus = ({ size = 24 }) => (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
     );
@@ -63,11 +69,33 @@
     const Target = ({ size = 24, style }) => (
       <svg width={size} height={size} style={style} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
     );
+    const Moon = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+    );
+    const Sun = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+    );
+    const Copy = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+    );
+    const Zap = ({ size = 24, style }) => (
+      <svg width={size} height={size} style={style} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+    );
+    const Play = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+    );
+    const Square = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>
+    );
+    const Download = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+    );
 
-    // SVG Bar Chart component replacing recharts
-    function SimpleBarChart({ data }) {
+    function SimpleBarChart({ data, dark }) {
       const maxPay = Math.max(...data.map(d => d.pay), 1);
       const chartHeight = 150;
+      const labelColor = dark ? "#8B8F96" : "#9AA1AC";
+      const borderColor = dark ? "#333438" : "#EEE9DE";
       return (
         <div style={{ width: "100%", height: "200px", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
           <div style={{ display: "flex", alignItems: "flex-end", justifyWait: "space-between", height: `${chartHeight}px`, gap: "12px", padding: "0 8px" }}>
@@ -90,9 +118,9 @@
               );
             })}
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "8px 8px 0", borderTop: "1px solid #EEE9DE" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", padding: "8px 8px 0", borderTop: `1px solid ${borderColor}` }}>
             {data.map((item, idx) => (
-              <div key={idx} style={{ flex: 1, textAlign: "center", fontFamily: "Heebo", fontSize: "12px", color: "#9AA1AC" }}>
+              <div key={idx} style={{ flex: 1, textAlign: "center", fontFamily: "Heebo", fontSize: "12px", color: labelColor }}>
                 {item.label}
               </div>
             ))}
@@ -174,6 +202,9 @@
     const TAX_KEY = "shift-tracker:taxPercent";
     const LEGACY_RATE_KEY = "shift-tracker:defaultRate";
     const LEGACY_TRAVEL_KEY = "shift-tracker:defaultTravel";
+    const DARK_MODE_KEY = "shift-tracker:darkMode";
+    const LIVE_SHIFT_KEY = "shift-tracker:liveShift";
+    const CONFETTI_SHOWN_KEY = "shift-tracker:confettiShown";
 
     const windowStorage = {
       get: async (key) => {
@@ -182,12 +213,150 @@
       },
       set: async (key, val) => {
         localStorage.setItem(key, val);
+      },
+      remove: async (key) => {
+        localStorage.removeItem(key);
       }
     };
 
     const emptyForm = (jobId) => ({
       date: todayISO(), start: "09:00", end: "17:00", breakMin: "0", rate: "", travel: "", jobId,
     });
+
+    function ConfettiCanvas({ active, onDone }) {
+      const canvasRef = useRef(null);
+      
+      useEffect(() => {
+        if (!active) return;
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        const colors = [...JOB_COLORS, '#FFD700', '#FF4500'];
+        const particles = Array.from({length: 150}).map(() => ({
+          x: Math.random() * canvas.width,
+          y: Math.random() * -canvas.height,
+          vx: (Math.random() - 0.5) * 6,
+          vy: Math.random() * 5 + 2,
+          r: Math.random() * 6 + 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rot: Math.random() * 360,
+          vrot: (Math.random() - 0.5) * 10
+        }));
+
+        let animId;
+        let startTime = Date.now();
+        let opacity = 1;
+
+        const render = () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          const elapsed = Date.now() - startTime;
+          
+          if (elapsed > 2000) {
+            opacity = Math.max(0, 1 - (elapsed - 2000) / 1000);
+          }
+          if (elapsed > 3000) {
+            onDone();
+            return;
+          }
+          
+          ctx.globalAlpha = opacity;
+          particles.forEach(p => {
+            p.vy += 0.1;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.rot += p.vrot;
+            
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot * Math.PI / 180);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.r, -p.r, p.r*2, p.r*2);
+            ctx.restore();
+          });
+          
+          animId = requestAnimationFrame(render);
+        };
+        
+        render();
+        return () => cancelAnimationFrame(animId);
+      }, [active, onDone]);
+
+      if (!active) return null;
+      return <canvas ref={canvasRef} style={{position: 'fixed', inset: 0, zIndex: 9999, pointerEvents: 'none'}} />;
+    }
+
+    function SwipeableRow({ children, onDelete, dark }) {
+      const [offset, setOffset] = useState(0);
+      const [isDragging, setIsDragging] = useState(false);
+      const [deleted, setDeleted] = useState(false);
+      const startX = useRef(0);
+      const startY = useRef(0);
+      const isHorizontal = useRef(null);
+
+      const handleTouchStart = (e) => {
+        startX.current = e.touches[0].clientX;
+        startY.current = e.touches[0].clientY;
+        isHorizontal.current = null;
+        setIsDragging(true);
+      };
+
+      const handleTouchMove = (e) => {
+        if (!isDragging) return;
+        const x = e.touches[0].clientX;
+        const y = e.touches[0].clientY;
+        const dx = x - startX.current;
+        const dy = y - startY.current;
+
+        if (isHorizontal.current === null) {
+          if (Math.abs(dx) > Math.abs(dy)) isHorizontal.current = true;
+          else isHorizontal.current = false;
+        }
+
+        if (isHorizontal.current) {
+          if (Math.abs(dx) > 10) e.preventDefault();
+          let newOffset = dx;
+          if (newOffset < 0) newOffset = 0; // Swipe right in RTL reveals left
+          if (newOffset > 100) newOffset = 100 + (newOffset - 100) * 0.2;
+          setOffset(newOffset);
+        }
+      };
+
+      const handleTouchEnd = () => {
+        setIsDragging(false);
+        if (offset > 60) {
+          setOffset(100);
+          setDeleted(true);
+          setTimeout(() => onDelete(), 300);
+        } else {
+          setOffset(0);
+        }
+      };
+
+      return (
+        <div style={{ position: "relative", overflow: "hidden", marginBottom: 8, transition: deleted ? "all 0.3s ease" : "none", opacity: deleted ? 0 : 1, maxHeight: deleted ? 0 : 120 }}>
+          <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 100, background: "#D9534F", display: "flex", alignItems: "center", justifyContent: "center", color: "white", gap: 6, fontSize: 13, borderRadius: 12 }}>
+            <Trash2 size={16} /> מחיקה
+          </div>
+          <div 
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            style={{
+              position: "relative",
+              background: dark ? "#25262B" : "#FDFBF7",
+              transform: `translateX(${offset}px)`,
+              transition: isDragging ? "none" : "transform 0.2s ease",
+              zIndex: 2,
+              borderRadius: 12
+            }}
+          >
+            {children}
+          </div>
+        </div>
+      );
+    }
 
     function ShiftTracker() {
       const [shifts, setShifts] = useState([]);
@@ -208,6 +377,11 @@
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
       });
       const [form, setForm] = useState(emptyForm(null));
+      const [darkMode, setDarkMode] = useState(false);
+      const [liveShift, setLiveShift] = useState(null);
+      const [liveElapsed, setLiveElapsed] = useState(0);
+      const [showConfetti, setShowConfetti] = useState(false);
+      const [confettiShown, setConfettiShown] = useState([]);
 
       useEffect(() => {
         (async () => {
@@ -241,6 +415,18 @@
             const res = await windowStorage.get(TAX_KEY);
             if (res && res.value) setTaxPercent(Number(res.value));
           } catch (e) {}
+          try {
+            const res = await windowStorage.get(DARK_MODE_KEY);
+            if (res && res.value === "true") setDarkMode(true);
+          } catch (e) {}
+          try {
+            const res = await windowStorage.get(LIVE_SHIFT_KEY);
+            if (res && res.value) setLiveShift(JSON.parse(res.value));
+          } catch (e) {}
+          try {
+            const res = await windowStorage.get(CONFETTI_SHOWN_KEY);
+            if (res && res.value) setConfettiShown(JSON.parse(res.value));
+          } catch (e) {}
           setShifts(loadedShifts);
           setJobs(loadedJobs);
           setForm(emptyForm(loadedJobs[0].id));
@@ -252,6 +438,32 @@
       useEffect(() => { if (loaded) windowStorage.set(JOBS_KEY, JSON.stringify(jobs)).catch(() => {}); }, [jobs, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(GOAL_KEY, String(monthlyGoal)).catch(() => {}); }, [monthlyGoal, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(TAX_KEY, String(taxPercent)).catch(() => {}); }, [taxPercent, loaded]);
+      useEffect(() => { 
+        if (loaded) {
+          windowStorage.set(DARK_MODE_KEY, String(darkMode)).catch(() => {});
+          if (darkMode) document.body.classList.add("dark-mode");
+          else document.body.classList.remove("dark-mode");
+        }
+      }, [darkMode, loaded]);
+      useEffect(() => {
+        if (loaded) {
+          if (liveShift) windowStorage.set(LIVE_SHIFT_KEY, JSON.stringify(liveShift)).catch(() => {});
+          else windowStorage.remove(LIVE_SHIFT_KEY).catch(() => {});
+        }
+      }, [liveShift, loaded]);
+      useEffect(() => { if (loaded) windowStorage.set(CONFETTI_SHOWN_KEY, JSON.stringify(confettiShown)).catch(() => {}); }, [confettiShown, loaded]);
+
+      useEffect(() => {
+        let timer;
+        if (liveShift) {
+          timer = setInterval(() => {
+            setLiveElapsed(Math.floor((Date.now() - liveShift.startTime) / 1000));
+          }, 1000);
+        } else {
+          setLiveElapsed(0);
+        }
+        return () => clearInterval(timer);
+      }, [liveShift]);
 
       function jobColor(jobId) {
         const idx = jobs.findIndex((j) => j.id === jobId);
@@ -300,6 +512,11 @@
         setEditingId(null);
       }
 
+      function duplicateShift(s) {
+        const newShift = { ...s, date: todayISO(), id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+        setShifts((prev) => [newShift, ...prev]);
+      }
+
       function removeShift(id) {
         setShifts((s) => s.filter((x) => x.id !== id));
         if (editingId === id) { setSheetOpen(false); setEditingId(null); }
@@ -325,6 +542,103 @@
       function payOf(s) {
         return (s.mins / 60) * s.rate + (s.travel || 0);
       }
+
+      function startLiveShift() {
+        const jobId = jobFilter !== "all" ? jobFilter : jobs[0]?.id;
+        const job = jobs.find((j) => j.id === jobId) || jobs[0];
+        setLiveShift({ startTime: Date.now(), jobId, rate: job?.rate || 0, travel: job?.travel || 0 });
+      }
+
+      function stopLiveShift() {
+        if (!liveShift) return;
+        const end = new Date();
+        const start = new Date(liveShift.startTime);
+        const startStr = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
+        const endStr = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+        const mins = shiftMinutes(startStr, endStr, 0);
+        const newShift = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          date: todayISO(), start: startStr, end: endStr,
+          breakMin: 0, rate: liveShift.rate, travel: liveShift.travel,
+          jobId: liveShift.jobId, mins
+        };
+        setShifts(s => [newShift, ...s]);
+        setLiveShift(null);
+      }
+
+      function fmtElapsed(secs) {
+        const h = Math.floor(secs / 3600);
+        const m = Math.floor((secs % 3600) / 60);
+        const s = secs % 60;
+        return `${pad(h)}:${pad(m)}:${pad(s)}`;
+      }
+
+      const exportToPDF = () => {
+        const div = document.createElement("div");
+        div.style.position = "absolute";
+        div.style.left = "-9999px";
+        div.style.width = "700px";
+        div.style.direction = "rtl";
+        div.style.fontFamily = "'Heebo', sans-serif";
+        div.style.background = "#ffffff";
+        div.style.color = "#000000";
+        div.style.padding = "40px";
+        
+        let html = `<h1 style="text-align:center; margin-bottom: 5px;">דוח משמרות &mdash; ${monthLabel(monthFilter)}</h1>`;
+        if (jobFilter !== "all") {
+          html += `<h3 style="text-align:center; margin-top: 0; color: #555;">${jobName(jobFilter)}</h3>`;
+        }
+        html += `<table style="width:100%; border-collapse: collapse; margin-top: 20px;">
+          <thead>
+            <tr style="background:#f4f4f4;">
+              <th style="border:1px solid #ccc; padding:8px;">תאריך</th>
+              <th style="border:1px solid #ccc; padding:8px;">התחלה</th>
+              <th style="border:1px solid #ccc; padding:8px;">סיום</th>
+              <th style="border:1px solid #ccc; padding:8px;">הפסקה</th>
+              <th style="border:1px solid #ccc; padding:8px;">שעות</th>
+              <th style="border:1px solid #ccc; padding:8px;">תעריף</th>
+              <th style="border:1px solid #ccc; padding:8px;">נסיעות</th>
+              <th style="border:1px solid #ccc; padding:8px;">סה״כ ₪</th>
+            </tr>
+          </thead>
+          <tbody>`;
+          
+        [...monthShifts].reverse().forEach(s => {
+          html += `<tr>
+            <td style="border:1px solid #ccc; padding:8px;">${dateLabel(s.date)}</td>
+            <td style="border:1px solid #ccc; padding:8px;">${s.start}</td>
+            <td style="border:1px solid #ccc; padding:8px;">${s.end}</td>
+            <td style="border:1px solid #ccc; padding:8px;">${s.breakMin}'</td>
+            <td style="border:1px solid #ccc; padding:8px;">${fmtHours(s.mins)}</td>
+            <td style="border:1px solid #ccc; padding:8px;">${s.rate}</td>
+            <td style="border:1px solid #ccc; padding:8px;">${s.travel}</td>
+            <td style="border:1px solid #ccc; padding:8px; font-weight:bold;">${Math.round(payOf(s))}</td>
+          </tr>`;
+        });
+        
+        html += `</tbody></table>`;
+        html += `<div style="margin-top: 30px; font-size: 18px;">
+          <p><b>סה״כ שעות:</b> ${fmtHours(monthTotals.mins)}</p>
+          <p><b>סה״כ משמרות:</b> ${monthTotals.count}</p>
+          <p><b>סה״כ לתשלום (ברוטו):</b> ${fmtMoney(monthTotals.pay)}</p>`;
+        if (taxPercent > 0) {
+          html += `<p><b>סה״כ לתשלום (נטו משוער):</b> ${fmtMoney(netPay)}</p>`;
+        }
+        html += `</div>`;
+        
+        div.innerHTML = html;
+        document.body.appendChild(div);
+        
+        html2canvas(div, { scale: 2 }).then(canvas => {
+          const imgData = canvas.toDataURL("image/png");
+          const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
+          const pdfWidth = pdf.internal.pageSize.getWidth();
+          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+          pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+          pdf.save(`דוח-משמרות-${monthFilter}.pdf`);
+          document.body.removeChild(div);
+        });
+      };
 
       const sorted = useMemo(
         () => [...shifts].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.start.localeCompare(a.start))),
@@ -392,27 +706,66 @@
       const netPay = monthTotals.pay * (1 - (taxPercent || 0) / 100);
       const goalPct = monthlyGoal > 0 ? Math.min(100, (monthTotals.pay / monthlyGoal) * 100) : 0;
 
+      const prediction = useMemo(() => {
+        const [y, m] = monthFilter.split("-").map(Number);
+        const now = new Date();
+        if (now.getFullYear() === y && now.getMonth() + 1 === m) {
+          const daysInMonth = new Date(y, m, 0).getDate();
+          const currentDayOfMonth = Math.max(1, now.getDate());
+          return (monthTotals.pay / currentDayOfMonth) * daysInMonth;
+        }
+        return 0;
+      }, [monthTotals.pay, monthFilter]);
+
+      useEffect(() => {
+        if (loaded && monthlyGoal > 0 && monthTotals.pay >= monthlyGoal && !confettiShown.includes(monthFilter)) {
+          setShowConfetti(true);
+          setConfettiShown(prev => [...prev, monthFilter]);
+        }
+      }, [monthTotals.pay, monthlyGoal, monthFilter, confettiShown, loaded]);
+
+      const st = getStyles(darkMode);
+
       if (!loaded || !jobs.length) {
-        return <div dir="rtl" style={{ ...styles.page, alignItems: "center", justifyContent: "center", display: "flex" }} />;
+        return <div dir="rtl" style={{ ...st.page, alignItems: "center", justifyContent: "center", display: "flex" }} />;
       }
 
       return (
-        <div dir="rtl" style={styles.page}>
+        <div dir="rtl" style={st.page}>
+          <ConfettiCanvas active={showConfetti} onDone={() => setShowConfetti(false)} />
           <style>{`
             * { box-sizing: border-box; }
             .st-input {
-              background: #FFFFFF; border: 1.5px solid #E4E0D6; color: #1E2430; border-radius: 10px;
+              background: ${darkMode ? '#1A1B1E' : '#FFFFFF'}; border: 1.5px solid ${darkMode ? '#3A3B40' : '#E4E0D6'}; color: ${darkMode ? '#E4E5E9' : '#1E2430'}; border-radius: 10px;
               padding: 11px 12px; font-family: 'Heebo', sans-serif; font-size: 15px; width: 100%;
               outline: none; transition: border-color .15s ease; -webkit-appearance: none; appearance: none;
             }
             .st-input:focus { border-color: #E8952E; }
-            .st-input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.6; }
+            .st-input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.6; ${darkMode ? 'filter: invert(1);' : ''} }
             .st-fab {
               background: #E8952E; color: #FFFFFF; border: none; border-radius: 50%; width: 56px; height: 56px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
               box-shadow: 0 8px 20px rgba(232,149,46,0.4); transition: transform .15s ease;
             }
             .st-fab:active { transform: scale(0.94); }
+            .st-fab-timer {
+              position: absolute; bottom: 142px; left: 20px;
+              background: #4C7A92; color: #FFFFFF; border: none; border-radius: 50%; width: 44px; height: 44px;
+              display: flex; align-items: center; justify-content: center; cursor: pointer;
+              box-shadow: 0 4px 12px rgba(76,122,146,0.4); transition: transform .15s ease;
+            }
+            .st-fab-timer:active { transform: scale(0.94); }
+            .st-fab-stop {
+              background: #D9534F; color: #FFFFFF; border: none; border-radius: 50%; width: 56px; height: 56px;
+              display: flex; align-items: center; justify-content: center; cursor: pointer;
+              box-shadow: 0 8px 20px rgba(217,83,79,0.4); transition: transform .15s ease;
+              animation: st-pulse 2s infinite; position: absolute; bottom: 76px; left: 20px;
+            }
+            @keyframes st-pulse {
+              0% { box-shadow: 0 0 0 0 rgba(217,83,79, 0.7); }
+              70% { box-shadow: 0 0 0 15px rgba(217,83,79, 0); }
+              100% { box-shadow: 0 0 0 0 rgba(217,83,79, 0); }
+            }
             .st-primary-btn {
               background: #E8952E; color: #FFFFFF; border: none; border-radius: 12px; padding: 14px 16px;
               font-family: 'Heebo', sans-serif; font-weight: 700; font-size: 15px; cursor: pointer; width: 100%;
@@ -420,36 +773,45 @@
             }
             .st-primary-btn:active { transform: scale(0.98); }
             .st-ghost-btn {
-              background: transparent; color: #D9534F; border: 1.5px solid #F0D2D0; border-radius: 12px;
+              background: transparent; color: #D9534F; border: 1.5px solid ${darkMode ? '#4A2A2A' : '#F0D2D0'}; border-radius: 12px;
               padding: 13px 16px; font-family: 'Heebo', sans-serif; font-weight: 600; font-size: 14px; cursor: pointer;
               width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px;
             }
-            .st-row:active { background: #F7F4EE; }
-            .st-del { background: transparent; border: none; color: #B8BCC4; cursor: pointer; padding: 8px; border-radius: 8px; display: flex; }
-            .st-del:active { color: #D9534F; background: #FBEAEA; }
+            .st-export-btn {
+              background: ${darkMode ? '#2C2D32' : '#FFFFFF'}; color: ${darkMode ? '#E4E5E9' : '#1E2430'}; border: 1.5px solid ${darkMode ? '#3A3B40' : '#E4E0D6'}; border-radius: 12px;
+              padding: 12px 16px; font-family: 'Heebo', sans-serif; font-weight: 600; font-size: 14px; cursor: pointer;
+              width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; transition: background .2s ease;
+            }
+            .st-export-btn:active { background: ${darkMode ? '#333438' : '#F7F4EE'}; }
+            .st-row { 
+              display: flex; alignItems: center; gap: 10px; padding: 13px 4px; border-bottom: 1px solid ${darkMode ? '#333438' : '#F0ECE1'}; cursor: pointer; 
+            }
+            .st-row:active { background: ${darkMode ? '#2F3035' : '#F7F4EE'}; }
+            .st-del { background: transparent; border: none; color: ${darkMode ? '#6B7280' : '#B8BCC4'}; cursor: pointer; padding: 8px; border-radius: 8px; display: flex; }
+            .st-del:active { color: #D9534F; background: ${darkMode ? '#4A2A2A' : '#FBEAEA'}; }
             .st-chip {
-              background: #FFFFFF; border: 1.5px solid #E4E0D6; border-radius: 20px; padding: 6px 12px;
-              font-family: 'Heebo', sans-serif; font-size: 13px; font-weight: 600; color: #1E2430;
+              background: ${darkMode ? '#2C2D32' : '#FFFFFF'}; border: 1.5px solid ${darkMode ? '#3A3B40' : '#E4E0D6'}; border-radius: 20px; padding: 6px 12px;
+              font-family: 'Heebo', sans-serif; font-size: 13px; font-weight: 600; color: ${darkMode ? '#E4E5E9' : '#1E2430'};
               display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
             }
             .st-icon-btn {
-              background: #FFFFFF; border: 1.5px solid #E4E0D6; border-radius: 10px; width: 38px; height: 38px;
-              display: flex; align-items: center; justify-content: center; cursor: pointer; color: #6B7280;
+              background: ${darkMode ? '#2C2D32' : '#FFFFFF'}; border: 1.5px solid ${darkMode ? '#3A3B40' : '#E4E0D6'}; border-radius: 10px; width: 38px; height: 38px;
+              display: flex; align-items: center; justify-content: center; cursor: pointer; color: ${darkMode ? '#8B8F96' : '#6B7280'};
             }
-            .st-sheet-backdrop { position: fixed; inset: 0; background: rgba(20,22,26,0.45); z-index: 40; animation: st-fade .18s ease; }
+            .st-sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 40; animation: st-fade .18s ease; }
             .st-sheet {
-              position: fixed; bottom: 0; left: 0; right: 0; z-index: 41; background: #FFFDF9; border-radius: 22px 22px 0 0;
+              position: fixed; bottom: 0; left: 0; right: 0; z-index: 41; background: ${darkMode ? '#25262B' : '#FFFDF9'}; border-radius: 22px 22px 0 0;
               padding: 10px 18px 22px; max-width: 460px; margin: 0 auto; animation: st-slideup .22s cubic-bezier(.2,.9,.3,1);
-              box-shadow: 0 -10px 30px rgba(0,0,0,0.18); max-height: 88vh; overflow-y: auto;
+              box-shadow: 0 -10px 30px rgba(0,0,0,0.4); max-height: 88vh; overflow-y: auto;
             }
             @keyframes st-fade { from { opacity: 0; } to { opacity: 1; } }
             @keyframes st-slideup { from { transform: translateY(100%); } to { transform: translateY(0); } }
             .st-menu {
-              position: absolute; top: 46px; background: #FFFFFF; border: 1.5px solid #E4E0D6; border-radius: 12px;
-              box-shadow: 0 8px 24px rgba(0,0,0,0.1); z-index: 30; overflow: hidden;
+              position: absolute; top: 46px; background: ${darkMode ? '#2C2D32' : '#FFFFFF'}; border: 1.5px solid ${darkMode ? '#3A3B40' : '#E4E0D6'}; border-radius: 12px;
+              box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 30; overflow: hidden;
             }
-            .st-menu-item { padding: 11px 14px; font-size: 14px; font-family: 'Heebo', sans-serif; cursor: pointer; color: #1E2430; }
-            .st-menu-item:active { background: #F7F4EE; }
+            .st-menu-item { padding: 11px 14px; font-size: 14px; font-family: 'Heebo', sans-serif; cursor: pointer; color: ${darkMode ? '#E4E5E9' : '#1E2430'}; }
+            .st-menu-item:active { background: ${darkMode ? '#333438' : '#F7F4EE'}; }
             .st-tab {
               flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 6px;
               background: none; border: none; cursor: pointer; font-family: 'Heebo', sans-serif; font-size: 11.5px; font-weight: 600;
@@ -459,35 +821,81 @@
               border-radius: 10px; cursor: pointer; border: 1.5px solid transparent;
             }
             .st-day-cell:active { transform: scale(0.95); }
-            .st-jobrow { border: 1.5px solid #EEE9DE; border-radius: 12px; padding: 10px; margin-bottom: 8px; }
+            .st-jobrow { border: 1.5px solid ${darkMode ? '#333438' : '#EEE9DE'}; border-radius: 12px; padding: 10px; margin-bottom: 8px; }
             .st-scrollrow { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px; }
             .st-scrollrow::-webkit-scrollbar { display: none; }
+            
+            /* Toggle Switch */
+            .st-toggle {
+              position: relative; width: 44px; height: 24px; background: ${darkMode ? '#3A3B40' : '#E4E0D6'}; border-radius: 12px; cursor: pointer;
+              transition: background 0.3s ease; display: inline-block;
+            }
+            .st-toggle-on { background: #E8952E; }
+            .st-toggle::after {
+              content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px;
+              background: #fff; border-radius: 50%; transition: transform 0.3s ease; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            }
+            .st-toggle-on::after { transform: translateX(20px); }
+
+            /* Animations */
+            @keyframes st-viewenter {
+              from { opacity: 0; transform: translateY(12px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+            @keyframes st-stagger {
+              from { opacity: 0; transform: translateY(8px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+            @keyframes st-scaleIn {
+              from { opacity: 0; transform: scale(0.96); }
+              to { opacity: 1; transform: scale(1); }
+            }
+            @keyframes st-livepulse {
+              0% { transform: scale(1); opacity: 1; }
+              50% { transform: scale(1.5); opacity: 0.5; }
+              100% { transform: scale(1); opacity: 1; }
+            }
+            .st-view-animate { animation: st-viewenter 0.3s ease-out forwards; }
+            .st-stagger-item { opacity: 0; animation: st-stagger 0.3s ease-out forwards; }
+            .st-scale-animate { animation: st-scaleIn 0.3s ease-out forwards; }
           `}</style>
 
-          <div style={styles.phone}>
-            <div style={styles.topbar}>
-              <div style={styles.brandRow}>
-                <div style={styles.brandDot} />
-                <span style={styles.brandText}>יומן משמרות</span>
+          <div style={st.phone}>
+            <div style={st.topbar}>
+              <div style={st.brandRow}>
+                <div style={st.brandDot} />
+                <span style={st.brandText}>יומן משמרות</span>
               </div>
               <button className="st-icon-btn" onClick={() => setSettingsOpen(true)}>
                 <Settings2 size={17} />
               </button>
             </div>
 
-            <div style={styles.body}>
+            {liveShift && (
+              <div style={{ background: "#00897B", color: "white", padding: "10px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 14 }}>
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#4ade80", animation: "st-livepulse 1.5s infinite" }} />
+                  משמרת פעילה · {jobName(liveShift.jobId)}
+                </div>
+                <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 16, fontWeight: 700 }}>
+                  {fmtElapsed(liveElapsed)}
+                </div>
+              </div>
+            )}
+
+            <div style={st.body}>
               {/* Earnings card */}
-              <div style={styles.earningsCard}>
-                <div style={styles.earningsCardTop}>
+              <div style={st.earningsCard} className="st-scale-animate">
+                <div style={st.earningsCardTop}>
                   <div>
-                    <div style={styles.earningsLabel}>הכנסה החודש{taxPercent > 0 ? " (ברוטו)" : ""}</div>
-                    <div style={styles.earningsValue}>{fmtMoney(monthTotals.pay)}</div>
+                    <div style={st.earningsLabel}>הכנסה החודש{taxPercent > 0 ? " (ברוטו)" : ""}</div>
+                    <div style={st.earningsValue}>{fmtMoney(monthTotals.pay)}</div>
                     {taxPercent > 0 && (
-                      <div style={styles.netLine}>נטו משוער אחרי {taxPercent}% ניכוי: <b>{fmtMoney(netPay)}</b></div>
+                      <div style={st.netLine}>נטו משוער אחרי {taxPercent}% ניכוי: <b>{fmtMoney(netPay)}</b></div>
                     )}
                   </div>
                   <div style={{ position: "relative" }}>
-                    <button className="st-chip" onClick={() => setMonthPickerOpen((v) => !v)}>
+                    <button className="st-chip" style={st.monthChip} onClick={() => setMonthPickerOpen((v) => !v)}>
                       {monthLabel(monthFilter)}
                       <ChevronDown size={14} />
                     </button>
@@ -503,34 +911,41 @@
                   </div>
                 </div>
 
-                <div style={styles.earningsStats}>
-                  <div style={styles.statItem}>
-                    <Clock size={15} color="#8A6D3B" />
-                    <span style={styles.statValue}>{fmtHours(monthTotals.mins)}</span>
-                    <span style={styles.statLabel}>שעות</span>
+                <div style={st.earningsStats}>
+                  <div style={st.statItem}>
+                    <Clock size={15} color={st.cardMuted} />
+                    <span style={st.statValue}>{fmtHours(monthTotals.mins)}</span>
+                    <span style={st.statLabel}>שעות</span>
                   </div>
-                  <div style={styles.statDivider} />
-                  <div style={styles.statItem}>
-                    <Calendar size={15} color="#8A6D3B" />
-                    <span style={styles.statValue}>{monthTotals.count}</span>
-                    <span style={styles.statLabel}>משמרות</span>
+                  <div style={st.statDivider} />
+                  <div style={st.statItem}>
+                    <Calendar size={15} color={st.cardMuted} />
+                    <span style={st.statValue}>{monthTotals.count}</span>
+                    <span style={st.statLabel}>משמרות</span>
                   </div>
                 </div>
+                
+                {prediction > 0 && (
+                  <div style={st.predictionLine}>
+                    <Zap size={14} style={{ marginLeft: 4 }} /> 
+                    צפי לסוף החודש: <b style={{ marginRight: 6 }}>{fmtMoney(prediction)}</b>
+                  </div>
+                )}
 
                 {monthlyGoal > 0 && (
-                  <div style={styles.goalWrap}>
-                    <div style={styles.goalTop}>
-                      <span style={styles.goalLabel}><Target size={12} style={{ verticalAlign: "-1px", marginLeft: 4 }} />יעד חודשי</span>
-                      <span style={styles.goalNums}>{fmtMoney(monthTotals.pay)} / {fmtMoney(monthlyGoal)}</span>
+                  <div style={st.goalWrap}>
+                    <div style={st.goalTop}>
+                      <span style={st.goalLabel}><Target size={12} style={{ verticalAlign: "-1px", marginLeft: 4 }} />יעד חודשי</span>
+                      <span style={st.goalNums}>{fmtMoney(monthTotals.pay)} / {fmtMoney(monthlyGoal)}</span>
                     </div>
-                    <div style={styles.goalTrack}>
-                      <div style={{ ...styles.goalFill, width: `${goalPct}%` }} />
+                    <div style={st.goalTrack}>
+                      <div style={{ ...st.goalFill, width: `${goalPct}%` }} />
                     </div>
                   </div>
                 )}
 
-                <div style={styles.perforation}>
-                  {Array.from({ length: 16 }).map((_, i) => <span key={i} style={styles.perfDot} />)}
+                <div style={st.perforation}>
+                  {Array.from({ length: 16 }).map((_, i) => <span key={i} style={st.perfDot} />)}
                 </div>
               </div>
 
@@ -539,7 +954,7 @@
                 <div className="st-scrollrow">
                   <button
                     className="st-chip"
-                    style={jobFilter === "all" ? styles.chipActive : undefined}
+                    style={jobFilter === "all" ? st.chipActive : undefined}
                     onClick={() => setJobFilter("all")}
                   >
                     הכל
@@ -548,7 +963,7 @@
                     <button
                       key={j.id}
                       className="st-chip"
-                      style={jobFilter === j.id ? styles.chipActive : undefined}
+                      style={jobFilter === j.id ? st.chipActive : undefined}
                       onClick={() => setJobFilter(j.id)}
                     >
                       <span style={{ width: 8, height: 8, borderRadius: "50%", background: jobColor(j.id) }} />
@@ -558,182 +973,218 @@
                 </div>
               )}
 
-              {view === "list" && (
-                <div style={styles.listSection}>
-                  <div style={styles.listTitle}>משמרות</div>
-                  {monthShifts.length === 0 ? (
-                    <div style={styles.empty}>אין עדיין משמרות בחודש הזה.<br />לחצו על + כדי להוסיף אחת.</div>
-                  ) : (
-                    monthShifts.map((s) => (
-                      <div className="st-row" key={s.id} style={styles.row} onClick={() => openEditSheet(s)}>
-                        {jobs.length > 1 && <span style={{ width: 7, height: 7, borderRadius: "50%", background: jobColor(s.jobId), flexShrink: 0 }} />}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={styles.rowDate}>{dateLabel(s.date)}</div>
-                          <div style={styles.rowTime}>
-                            {s.start}–{s.end}
-                            {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
-                            {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
-                            {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
-                          </div>
-                        </div>
-                        <div style={styles.rowRight}>
-                          <div style={styles.rowPay}>{fmtMoney(payOf(s))}</div>
-                          <div style={styles.rowHours}>{fmtHours(s.mins)} ש'</div>
-                        </div>
-                        <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
-                          <Trash2 size={17} />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {view === "calendar" && (
-                <div style={styles.listSection}>
-                  <div style={styles.listTitle}>ימי עבודה בחודש</div>
-                  <div style={styles.calendarWeekHeader}>
-                    {HE_DAYS.map((d) => <div key={d} style={styles.calendarWeekDay}>{d}</div>)}
-                  </div>
-                  <div style={styles.calendarGrid}>
-                    {monthGrid.map((iso, i) => {
-                      if (!iso) return <div key={i} />;
-                      const info = dayMap[iso];
-                      const isSelected = selectedDay === iso;
-                      const dayNum = Number(iso.split("-")[2]);
-                      return (
-                        <div
-                          key={iso}
-                          className="st-day-cell"
-                          onClick={() => info && setSelectedDay(isSelected ? null : iso)}
-                          style={{
-                            background: info ? "#FDECC8" : "transparent",
-                            borderColor: isSelected ? "#E8952E" : "transparent",
-                            cursor: info ? "pointer" : "default",
-                          }}
-                        >
-                          <span style={{ fontSize: 13, fontWeight: info ? 700 : 500, color: info ? "#5C4319" : "#B8BCC4" }}>{dayNum}</span>
-                          {info && <span style={styles.calendarDot} />}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {selectedDay ? (
-                    <div style={{ marginTop: 18 }}>
-                      <div style={styles.calendarDetailTitle}>{dateLabel(selectedDay)}</div>
-                      {selectedDayShifts.map((s) => (
-                        <div className="st-row" key={s.id} style={styles.row} onClick={() => openEditSheet(s)}>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={styles.rowTime}>
-                              {s.start}–{s.end}
-                              {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
-                              {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
-                              {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
+              <div className="st-view-animate" key={view + '-' + monthFilter}>
+                {view === "list" && (
+                  <div style={st.listSection}>
+                    <div style={st.listTitle}>משמרות</div>
+                    {monthShifts.length === 0 ? (
+                      <div style={st.empty}>אין עדיין משמרות בחודש הזה.<br />לחצו על + כדי להוסיף אחת.</div>
+                    ) : (
+                      monthShifts.map((s, idx) => (
+                        <div key={s.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
+                          <SwipeableRow onDelete={() => removeShift(s.id)} dark={darkMode}>
+                            <div className="st-row" onClick={() => openEditSheet(s)}>
+                              {jobs.length > 1 && <span style={{ width: 7, height: 7, borderRadius: "50%", background: jobColor(s.jobId), flexShrink: 0 }} />}
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={st.rowDate}>{dateLabel(s.date)}</div>
+                                <div style={st.rowTime}>
+                                  {s.start}–{s.end}
+                                  {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
+                                  {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                  {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
+                                </div>
+                              </div>
+                              <div style={st.rowRight}>
+                                <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
+                                <div style={st.rowHours}>{fmtHours(s.mins)} ש'</div>
+                              </div>
+                              <div style={{ display: "flex" }}>
+                                <button className="st-del" onClick={(e) => { e.stopPropagation(); duplicateShift(s); }} title="שכפל משמרת">
+                                  <Copy size={17} />
+                                </button>
+                                <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
+                                  <Trash2 size={17} />
+                                </button>
+                              </div>
                             </div>
+                          </SwipeableRow>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {view === "calendar" && (
+                  <div style={st.listSection}>
+                    <div style={st.listTitle}>ימי עבודה בחודש</div>
+                    <div style={st.calendarWeekHeader}>
+                      {HE_DAYS.map((d) => <div key={d} style={st.calendarWeekDay}>{d}</div>)}
+                    </div>
+                    <div style={st.calendarGrid}>
+                      {monthGrid.map((iso, i) => {
+                        if (!iso) return <div key={i} />;
+                        const info = dayMap[iso];
+                        const isSelected = selectedDay === iso;
+                        const dayNum = Number(iso.split("-")[2]);
+                        const bgInfo = darkMode ? "#3A2B14" : "#FDECC8";
+                        const textColor = info ? (darkMode ? "#E8952E" : "#5C4319") : (darkMode ? "#6B7280" : "#B8BCC4");
+                        return (
+                          <div
+                            key={iso}
+                            className="st-day-cell"
+                            onClick={() => info && setSelectedDay(isSelected ? null : iso)}
+                            style={{
+                              background: info ? bgInfo : "transparent",
+                              borderColor: isSelected ? "#E8952E" : "transparent",
+                              cursor: info ? "pointer" : "default",
+                            }}
+                          >
+                            <span style={{ fontSize: 13, fontWeight: info ? 700 : 500, color: textColor }}>{dayNum}</span>
+                            {info && <span style={st.calendarDot} />}
                           </div>
-                          <div style={styles.rowRight}>
-                            <div style={styles.rowPay}>{fmtMoney(payOf(s))}</div>
-                            <div style={styles.rowHours}>{fmtHours(s.mins)} ש'</div>
+                        );
+                      })}
+                    </div>
+
+                    {selectedDay ? (
+                      <div style={{ marginTop: 18 }}>
+                        <div style={st.calendarDetailTitle}>{dateLabel(selectedDay)}</div>
+                        {selectedDayShifts.map((s, idx) => (
+                          <div key={s.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
+                            <SwipeableRow onDelete={() => removeShift(s.id)} dark={darkMode}>
+                              <div className="st-row" onClick={() => openEditSheet(s)}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={st.rowTime}>
+                                    {s.start}–{s.end}
+                                    {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
+                                    {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                    {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
+                                  </div>
+                                </div>
+                                <div style={st.rowRight}>
+                                  <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
+                                  <div style={st.rowHours}>{fmtHours(s.mins)} ש'</div>
+                                </div>
+                                <div style={{ display: "flex" }}>
+                                  <button className="st-del" onClick={(e) => { e.stopPropagation(); duplicateShift(s); }} title="שכפל משמרת">
+                                    <Copy size={17} />
+                                  </button>
+                                  <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
+                                    <Trash2 size={17} />
+                                  </button>
+                                </div>
+                              </div>
+                            </SwipeableRow>
                           </div>
-                          <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
-                            <Trash2 size={17} />
-                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={st.empty}>לחצו על יום מסומן כדי לראות פירוט משמרות.</div>
+                    )}
+                  </div>
+                )}
+
+                {view === "stats" && (
+                  <div style={st.listSection}>
+                    <div style={st.listTitle}>הכנסות ב-6 החודשים האחרונים</div>
+                    <div style={{ background: darkMode ? "#2C2D32" : "#FFFFFF", border: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}`, borderRadius: 16, padding: "16px 8px 6px" }}>
+                      <SimpleBarChart data={statsData} dark={darkMode} />
+                    </div>
+                    <button className="st-export-btn" onClick={exportToPDF}>
+                      <Download size={16} /> ייצוא דוח משמרות לחודש נוכחי (PDF)
+                    </button>
+                    <div style={{ marginTop: 14 }}>
+                      {[...statsData].reverse().map((m, idx) => (
+                        <div key={m.ym} className="st-row st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
+                          <div style={{ flex: 1 }}><div style={st.rowDate}>{monthLabel(m.ym)}</div></div>
+                          <div style={st.rowPay}>{fmtMoney(m.pay)}</div>
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div style={styles.empty}>לחצו על יום מסומן כדי לראות פירוט משמרות.</div>
-                  )}
-                </div>
-              )}
-
-              {view === "stats" && (
-                <div style={styles.listSection}>
-                  <div style={styles.listTitle}>הכנסות ב-6 החודשים האחרונים</div>
-                  <div style={{ background: "#FFFFFF", border: "1px solid #EEE9DE", borderRadius: 16, padding: "16px 8px 6px" }}>
-                    <SimpleBarChart data={statsData} />
                   </div>
-                  <div style={{ marginTop: 14 }}>
-                    {[...statsData].reverse().map((m) => (
-                      <div key={m.ym} style={styles.row}>
-                        <div style={{ flex: 1 }}><div style={styles.rowDate}>{monthLabel(m.ym)}</div></div>
-                        <div style={styles.rowPay}>{fmtMoney(m.pay)}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              <div style={styles.footer}>
-                <Coins size={14} color="#9AA1AC" />
+              <div style={st.footer}>
+                <Coins size={14} color={darkMode ? "#8B8F96" : "#9AA1AC"} />
                 <span>סה״כ מכל הזמנים: <b style={{ color: "#E8952E" }}>{fmtMoney(allTimeTotals.pay)}</b> · {allTimeTotals.count} משמרות</span>
               </div>
-              <div style={{ height: 90 }} />
+              <div style={{ height: 120 }} />
             </div>
 
-            <div style={styles.bottomNav}>
-              <button className="st-tab" style={{ color: view === "list" ? "#E8952E" : "#9AA1AC" }} onClick={() => setView("list")}>
+            <div style={st.bottomNav}>
+              <button className="st-tab" style={{ color: view === "list" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("list")}>
                 <List size={19} />רשימה
               </button>
-              <button className="st-tab" style={{ color: view === "calendar" ? "#E8952E" : "#9AA1AC" }} onClick={() => setView("calendar")}>
+              <button className="st-tab" style={{ color: view === "calendar" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("calendar")}>
                 <Calendar size={19} />לוח שנה
               </button>
-              <button className="st-tab" style={{ color: view === "stats" ? "#E8952E" : "#9AA1AC" }} onClick={() => setView("stats")}>
+              <button className="st-tab" style={{ color: view === "stats" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("stats")}>
                 <BarChart3 size={19} />סטטיסטיקה
               </button>
             </div>
 
-            <button className="st-fab" style={styles.fab} onClick={openAddSheet}>
-              <Plus size={26} />
-            </button>
+            {liveShift ? (
+              <button className="st-fab-stop" onClick={stopLiveShift}>
+                <Square size={22} fill="currentColor" />
+              </button>
+            ) : (
+              <>
+                <button className="st-fab-timer" onClick={startLiveShift} title="התחל משמרת חיה">
+                  <Play size={18} fill="currentColor" />
+                </button>
+                <button className="st-fab" style={{ position: "absolute", bottom: 76, left: 20 }} onClick={openAddSheet}>
+                  <Plus size={26} />
+                </button>
+              </>
+            )}
 
             {/* Add / edit shift sheet */}
             {sheetOpen && (
               <>
                 <div className="st-sheet-backdrop" onClick={() => setSheetOpen(false)} />
                 <div className="st-sheet">
-                  <div style={styles.sheetHandle} />
-                  <div style={styles.sheetHeader}>
-                    <div style={styles.sheetTitle}>{editingId ? "עריכת משמרת" : "הוספת משמרת"}</div>
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>{editingId ? "עריכת משמרת" : "הוספת משמרת"}</div>
                     <button className="st-icon-btn" onClick={() => setSheetOpen(false)}><X size={17} /></button>
                   </div>
 
                   {jobs.length > 1 && (
-                    <div style={styles.sheetField}>
-                      <label style={styles.fieldLabel}><Briefcase size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />מקום עבודה</label>
+                    <div style={st.sheetField}>
+                      <label style={st.fieldLabel}><Briefcase size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />מקום עבודה</label>
                       <select className="st-input" value={form.jobId} onChange={(e) => onJobChangeInForm(e.target.value)}>
                         {jobs.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
                       </select>
                     </div>
                   )}
 
-                  <div style={styles.sheetField}>
-                    <label style={styles.fieldLabel}>תאריך</label>
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>תאריך</label>
                     <input type="date" className="st-input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
                   </div>
-                  <div style={styles.sheetRow2}>
+                  <div style={st.sheetRow2}>
                     <div style={{ flex: 1 }}>
-                      <label style={styles.fieldLabel}>התחלה</label>
+                      <label style={st.fieldLabel}>התחלה</label>
                       <input type="time" className="st-input" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} />
                     </div>
                     <div style={{ flex: 1 }}>
-                      <label style={styles.fieldLabel}>סיום</label>
+                      <label style={st.fieldLabel}>סיום</label>
                       <input type="time" className="st-input" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} />
                     </div>
                   </div>
-                  <div style={styles.sheetRow2}>
+                  <div style={st.sheetRow2}>
                     <div style={{ flex: 1 }}>
-                      <label style={styles.fieldLabel}>הפסקה (דקות)</label>
+                      <label style={st.fieldLabel}>הפסקה (דקות)</label>
                       <input type="number" min="0" className="st-input" value={form.breakMin} onChange={(e) => setForm({ ...form, breakMin: e.target.value })} />
                     </div>
                     <div style={{ flex: 1 }}>
-                      <label style={styles.fieldLabel}>תעריף (₪/ש׳)</label>
+                      <label style={st.fieldLabel}>תעריף (₪/ש׳)</label>
                       <input type="number" min="0" className="st-input" value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} />
                     </div>
                   </div>
-                  <div style={styles.sheetField}>
-                    <label style={styles.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />החזר נסיעות (₪)</label>
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />החזר נסיעות (₪)</label>
                     <input type="number" min="0" className="st-input" value={form.travel} onChange={(e) => setForm({ ...form, travel: e.target.value })} />
                   </div>
 
@@ -754,22 +1205,30 @@
               <>
                 <div className="st-sheet-backdrop" onClick={() => setSettingsOpen(false)} />
                 <div className="st-sheet">
-                  <div style={styles.sheetHandle} />
-                  <div style={styles.sheetHeader}>
-                    <div style={styles.sheetTitle}>הגדרות</div>
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>הגדרות</div>
                     <button className="st-icon-btn" onClick={() => setSettingsOpen(false)}><X size={17} /></button>
                   </div>
+                  
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, paddingBottom: 16, borderBottom: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {darkMode ? <Moon size={20} color="#E4E5E9" /> : <Sun size={20} color="#1E2430" />}
+                      <span style={{ fontWeight: 600, color: darkMode ? '#E4E5E9' : '#1E2430' }}>מצב לילה</span>
+                    </div>
+                    <div className={`st-toggle ${darkMode ? 'st-toggle-on' : ''}`} onClick={() => setDarkMode(!darkMode)}></div>
+                  </div>
 
-                  <div style={styles.sheetField}>
-                    <label style={styles.fieldLabel}><Target size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />יעד הכנסה חודשי (₪, 0 לביטול)</label>
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}><Target size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />יעד הכנסה חודשי (₪, 0 לביטול)</label>
                     <input type="number" min="0" className="st-input" value={monthlyGoal} onChange={(e) => setMonthlyGoal(Number(e.target.value))} />
                   </div>
-                  <div style={styles.sheetField}>
-                    <label style={styles.fieldLabel}>אחוז ניכוי מס משוער (%, 0 לביטול)</label>
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>אחוז ניכוי מס משוער (%, 0 לביטול)</label>
                     <input type="number" min="0" max="100" className="st-input" value={taxPercent} onChange={(e) => setTaxPercent(Number(e.target.value))} />
                   </div>
 
-                  <div style={{ ...styles.fieldLabel, marginTop: 14, marginBottom: 8, fontSize: 13, fontWeight: 700, color: "#1E2430" }}>
+                  <div style={{ ...st.fieldLabel, marginTop: 14, marginBottom: 8, fontSize: 13, fontWeight: 700, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
                     <Briefcase size={13} style={{ verticalAlign: "-2px", marginLeft: 4 }} />מקומות עבודה
                   </div>
                   {jobs.map((j) => (
@@ -788,19 +1247,19 @@
                       </div>
                       <div style={{ display: "flex", gap: 8 }}>
                         <div style={{ flex: 1 }}>
-                          <label style={{ ...styles.fieldLabel, fontSize: 11 }}>תעריף ₪/ש׳</label>
+                          <label style={{ ...st.fieldLabel, fontSize: 11 }}>תעריף ₪/ש׳</label>
                           <input type="number" min="0" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.rate} onChange={(e) => updateJobField(j.id, "rate", Number(e.target.value))} />
                         </div>
                         <div style={{ flex: 1 }}>
-                          <label style={{ ...styles.fieldLabel, fontSize: 11 }}>נסיעות ₪</label>
+                          <label style={{ ...st.fieldLabel, fontSize: 11 }}>נסיעות ₪</label>
                           <input type="number" min="0" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.travel} onChange={(e) => updateJobField(j.id, "travel", Number(e.target.value))} />
                         </div>
                       </div>
                     </div>
                   ))}
 
-                  <div className="st-jobrow" style={{ background: "#FBF9F5" }}>
-                    <div style={{ fontSize: 12, color: "#9AA1AC", marginBottom: 8 }}>הוספת מקום עבודה חדש</div>
+                  <div className="st-jobrow" style={{ background: darkMode ? "#2C2D32" : "#FBF9F5" }}>
+                    <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginBottom: 8 }}>הוספת מקום עבודה חדש</div>
                     <input
                       className="st-input" placeholder="שם מקום העבודה" style={{ marginBottom: 8 }}
                       value={newJob.name} onChange={(e) => setNewJob({ ...newJob, name: e.target.value })}
@@ -819,56 +1278,71 @@
       );
     }
 
-    const styles = {
-      page: { minHeight: "100vh", background: "#F2EFE9", fontFamily: "'Heebo', sans-serif", color: "#1E2430", display: "flex", justifyContent: "center", padding: "0" },
-      phone: { width: "100%", maxWidth: 460, minHeight: "100vh", background: "#FDFBF7", position: "relative", display: "flex", flexDirection: "column" },
-      topbar: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 18px", position: "sticky", top: 0, background: "#FDFBF7F2", backdropFilter: "blur(6px)", zIndex: 20, borderBottom: "1px solid #EEE9DE" },
-      brandRow: { display: "flex", alignItems: "center", gap: 8 },
-      brandDot: { width: 8, height: 8, borderRadius: "50%", background: "#E8952E" },
-      brandText: { fontWeight: 800, fontSize: 16, color: "#1E2430" },
-      body: { flex: 1, padding: "16px 18px 0", overflowY: "auto" },
-      earningsCard: { background: "linear-gradient(135deg, #FFF6E4 0%, #FDECC8 100%)", border: "1px solid #F2DFA8", borderRadius: 20, padding: "20px 20px 14px", position: "relative", marginBottom: 22 },
-      earningsCardTop: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 },
-      earningsLabel: { fontSize: 12.5, color: "#8A6D3B", marginBottom: 4, fontWeight: 500 },
-      earningsValue: { fontFamily: "'Roboto Mono', monospace", fontSize: 34, fontWeight: 700, color: "#5C4319", lineHeight: 1.1 },
-      netLine: { fontSize: 12, color: "#8A6D3B", marginTop: 4 },
-      earningsStats: { display: "flex", alignItems: "center", gap: 14, borderTop: "1px dashed #E9CE87", paddingTop: 14 },
-      statItem: { display: "flex", alignItems: "center", gap: 6 },
-      statValue: { fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14.5, color: "#5C4319" },
-      statLabel: { fontSize: 12, color: "#8A6D3B" },
-      statDivider: { width: 1, height: 16, background: "#E9CE87" },
-      goalWrap: { marginTop: 14, paddingTop: 14, borderTop: "1px dashed #E9CE87" },
-      goalTop: { display: "flex", justifyContent: "space-between", marginBottom: 6 },
-      goalLabel: { fontSize: 12, color: "#8A6D3B", fontWeight: 600 },
-      goalNums: { fontSize: 12, fontFamily: "'Roboto Mono', monospace", color: "#5C4319" },
-      goalTrack: { height: 8, borderRadius: 6, background: "#F2DFA8", overflow: "hidden" },
-      goalFill: { height: "100%", background: "#E8952E", borderRadius: 6, transition: "width .3s ease" },
-      perforation: { position: "absolute", bottom: -8, left: 0, right: 0, display: "flex", justifyContent: "space-evenly", padding: "0 8px" },
-      perfDot: { width: 8, height: 8, borderRadius: "50%", background: "#F2EFE9" },
-      chipActive: { background: "#FDECC8", borderColor: "#E8952E", color: "#5C4319" },
-      listSection: { marginBottom: 8 },
-      listTitle: { fontWeight: 700, fontSize: 15, marginBottom: 10, color: "#1E2430" },
-      row: { display: "flex", alignItems: "center", gap: 10, padding: "13px 4px", borderBottom: "1px solid #F0ECE1", cursor: "pointer" },
-      rowDate: { fontWeight: 600, fontSize: 14.5, color: "#1E2430" },
-      rowTime: { fontFamily: "'Roboto Mono', monospace", fontSize: 12.5, color: "#9AA1AC", marginTop: 2 },
-      rowRight: { textAlign: "left" },
-      rowPay: { fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#E8952E" },
-      rowHours: { fontFamily: "'Roboto Mono', monospace", fontSize: 11.5, color: "#B8BCC4", marginTop: 2 },
-      empty: { color: "#9AA1AC", fontSize: 13.5, padding: "30px 10px", textAlign: "center", lineHeight: 1.7 },
-      footer: { display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#9AA1AC", padding: "12px 4px", borderTop: "1px solid #F0ECE1", marginTop: 6 },
-      bottomNav: { position: "sticky", bottom: 0, display: "flex", background: "#FFFDF9", borderTop: "1px solid #EEE9DE", zIndex: 15 },
-      fab: { position: "absolute", bottom: 76, left: 20 },
-      sheetHandle: { width: 38, height: 4, borderRadius: 4, background: "#E4E0D6", margin: "6px auto 12px" },
-      sheetHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
-      sheetTitle: { fontWeight: 800, fontSize: 17, color: "#1E2430" },
-      sheetField: { marginBottom: 12 },
-      sheetRow2: { display: "flex", gap: 10, marginBottom: 12 },
-      fieldLabel: { display: "block", fontSize: 12, color: "#9AA1AC", marginBottom: 5, fontWeight: 500 },
-      calendarWeekHeader: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 6 },
-      calendarWeekDay: { textAlign: "center", fontSize: 11.5, color: "#9AA1AC", fontWeight: 600, padding: "4px 0" },
-      calendarGrid: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 },
-      calendarDot: { width: 4, height: 4, borderRadius: "50%", background: "#E8952E", marginTop: 3 },
-      calendarDetailTitle: { fontWeight: 700, fontSize: 14.5, marginBottom: 6, color: "#1E2430" },
+    const getStyles = (dark) => {
+      const bg = dark ? "#1A1B1E" : "#F2EFE9";
+      const surface = dark ? "#25262B" : "#FDFBF7";
+      const card = dark ? "#2C2D32" : "#FFF6E4";
+      const text = dark ? "#E4E5E9" : "#1E2430";
+      const muted = dark ? "#8B8F96" : "#9AA1AC";
+      const border = dark ? "#3A3B40" : "#EEE9DE";
+      const cardBorder = dark ? "#4A3F28" : "#F2DFA8";
+      const cardText = dark ? "#E8C567" : "#8A6D3B";
+      const cardValue = dark ? "#E8C567" : "#5C4319";
+      const cardDivider = dark ? "#5A4D2E" : "#E9CE87";
+      const navBg = dark ? "#25262B" : "#FFFDF9";
+
+      return {
+        page: { minHeight: "100vh", background: bg, fontFamily: "'Heebo', sans-serif", color: text, display: "flex", justifyContent: "center", padding: "0" },
+        phone: { width: "100%", maxWidth: 460, minHeight: "100vh", background: surface, position: "relative", display: "flex", flexDirection: "column" },
+        topbar: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 18px", position: "sticky", top: 0, background: dark ? "rgba(37,38,43,0.92)" : "rgba(253,251,247,0.92)", backdropFilter: "blur(6px)", zIndex: 20, borderBottom: `1px solid ${border}` },
+        brandRow: { display: "flex", alignItems: "center", gap: 8 },
+        brandDot: { width: 8, height: 8, borderRadius: "50%", background: "#E8952E" },
+        brandText: { fontWeight: 800, fontSize: 16, color: text },
+        body: { flex: 1, padding: "16px 18px 0", overflowY: "auto" },
+        earningsCard: { background: dark ? "linear-gradient(135deg, #332B1A 0%, #3D3220 100%)" : "linear-gradient(135deg, #FFF6E4 0%, #FDECC8 100%)", border: `1px solid ${cardBorder}`, borderRadius: 20, padding: "20px 20px 14px", position: "relative", marginBottom: 22 },
+        earningsCardTop: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 },
+        earningsLabel: { fontSize: 12.5, color: cardText, marginBottom: 4, fontWeight: 500 },
+        earningsValue: { fontFamily: "'Roboto Mono', monospace", fontSize: 34, fontWeight: 700, color: cardValue, lineHeight: 1.1 },
+        netLine: { fontSize: 12, color: cardText, marginTop: 4 },
+        earningsStats: { display: "flex", alignItems: "center", gap: 14, borderTop: `1px dashed ${cardDivider}`, paddingTop: 14 },
+        statItem: { display: "flex", alignItems: "center", gap: 6 },
+        statValue: { fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14.5, color: cardValue },
+        statLabel: { fontSize: 12, color: cardText },
+        statDivider: { width: 1, height: 16, background: cardDivider },
+        predictionLine: { display: "flex", alignItems: "center", fontSize: 12, color: cardText, marginTop: 12, paddingTop: 12, borderTop: `1px dashed ${cardDivider}`, fontWeight: 500 },
+        goalWrap: { marginTop: 14, paddingTop: 14, borderTop: `1px dashed ${cardDivider}` },
+        goalTop: { display: "flex", justifyContent: "space-between", marginBottom: 6 },
+        goalLabel: { fontSize: 12, color: cardText, fontWeight: 600 },
+        goalNums: { fontSize: 12, fontFamily: "'Roboto Mono', monospace", color: cardValue },
+        goalTrack: { height: 8, borderRadius: 6, background: cardBorder, overflow: "hidden" },
+        goalFill: { height: "100%", background: "#E8952E", borderRadius: 6, transition: "width .3s ease" },
+        perforation: { position: "absolute", bottom: -8, left: 0, right: 0, display: "flex", justifyContent: "space-evenly", padding: "0 8px" },
+        perfDot: { width: 8, height: 8, borderRadius: "50%", background: surface },
+        chipActive: { background: dark ? "#3D3220" : "#FDECC8", borderColor: "#E8952E", color: dark ? "#E8C567" : "#5C4319" },
+        monthChip: { background: dark ? "rgba(255,255,255,0.05)" : "#FFFFFF", borderColor: dark ? "rgba(255,255,255,0.1)" : "#E4E0D6", color: dark ? "#E4E5E9" : "#1E2430" },
+        listSection: { marginBottom: 8 },
+        listTitle: { fontWeight: 700, fontSize: 15, marginBottom: 10, color: text },
+        rowDate: { fontWeight: 600, fontSize: 14.5, color: text },
+        rowTime: { fontFamily: "'Roboto Mono', monospace", fontSize: 12.5, color: muted, marginTop: 2 },
+        rowRight: { textAlign: "left" },
+        rowPay: { fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#E8952E" },
+        rowHours: { fontFamily: "'Roboto Mono', monospace", fontSize: 11.5, color: dark ? "#6B7280" : "#B8BCC4", marginTop: 2 },
+        empty: { color: muted, fontSize: 13.5, padding: "30px 10px", textAlign: "center", lineHeight: 1.7 },
+        footer: { display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: muted, padding: "12px 4px", borderTop: `1px solid ${dark ? '#333438' : '#F0ECE1'}`, marginTop: 6 },
+        bottomNav: { position: "sticky", bottom: 0, display: "flex", background: navBg, borderTop: `1px solid ${border}`, zIndex: 15 },
+        sheetHandle: { width: 38, height: 4, borderRadius: 4, background: dark ? "#3A3B40" : "#E4E0D6", margin: "6px auto 12px" },
+        sheetHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
+        sheetTitle: { fontWeight: 800, fontSize: 17, color: text },
+        sheetField: { marginBottom: 12 },
+        sheetRow2: { display: "flex", gap: 10, marginBottom: 12 },
+        fieldLabel: { display: "block", fontSize: 12, color: muted, marginBottom: 5, fontWeight: 500 },
+        calendarWeekHeader: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 6 },
+        calendarWeekDay: { textAlign: "center", fontSize: 11.5, color: muted, fontWeight: 600, padding: "4px 0" },
+        calendarGrid: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 },
+        calendarDot: { width: 4, height: 4, borderRadius: "50%", background: "#E8952E", marginTop: 3 },
+        calendarDetailTitle: { fontWeight: 700, fontSize: 14.5, marginBottom: 6, color: text },
+        cardMuted: dark ? "#C4A254" : "#8A6D3B"
+      };
     };
 
     const root = ReactDOM.createRoot(document.getElementById("root"));
