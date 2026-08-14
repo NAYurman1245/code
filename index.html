@@ -526,10 +526,11 @@
       function saveShift() {
         if (!form.date || !form.start || !form.end) return;
         const mins = shiftMinutes(form.start, form.end, form.breakMin);
+        const travelValue = Math.min(Number(form.travel) || 0, 22.6);
         const payload = {
           date: form.date, start: form.start, end: form.end,
           breakMin: Number(form.breakMin) || 0, rate: Number(form.rate) || 0,
-          travel: Number(form.travel) || 0, jobId: form.jobId, mins,
+          travel: travelValue, jobId: form.jobId, mins,
           notes: form.notes || "", isFavorite: form.isFavorite || false,
         };
         if (editingId) {
@@ -553,9 +554,10 @@
 
       function addJobHandler() {
         if (!newJob.name.trim()) return;
+        const travelValue = Math.min(Number(newJob.travel) || 0, 22.6);
         setJobs((j) => [...j, {
           id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-          name: newJob.name.trim(), rate: Number(newJob.rate) || 0, travel: Number(newJob.travel) || 0,
+          name: newJob.name.trim(), rate: Number(newJob.rate) || 0, travel: travelValue,
         }]);
         setNewJob({ name: "", rate: "", travel: "" });
       }
@@ -569,7 +571,8 @@
       }
 
       function payOf(s) {
-        return (s.mins / 60) * s.rate + (s.travel || 0);
+        const travelCapped = Math.min(s.travel || 0, 22.6);
+        return (s.mins / 60) * s.rate + travelCapped;
       }
 
       function startLiveShift() {
@@ -1481,8 +1484,8 @@ const exportToPDF = () => {
                     </div>
                   </div>
                   <div style={st.sheetField}>
-                    <label style={st.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />החזר נסיעות (₪)</label>
-                    <input type="number" min="8" className="st-input" value={form.travel} onChange={(e) => setForm({ ...form, travel: e.target.value })} />
+                    <label style={st.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />החזר נסיעות (₪, מקסימום 22.6)</label>
+                    <input type="number" min="8" max="22.6" step="0.1" className="st-input" value={form.travel} onChange={(e) => setForm({ ...form, travel: Math.min(Number(e.target.value) || 0, 22.6).toString() })} />
                   </div>
 
                   <div style={st.sheetField}>
@@ -1564,8 +1567,8 @@ const exportToPDF = () => {
                           <input type="number" min="0" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.rate} onChange={(e) => updateJobField(j.id, "rate", Number(e.target.value))} />
                         </div>
                         <div style={{ flex: 1 }}>
-                          <label style={{ ...st.fieldLabel, fontSize: 11 }}>נסיעות ₪</label>
-                          <input type="number" min="8" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.travel} onChange={(e) => updateJobField(j.id, "travel", Number(e.target.value))} />
+                          <label style={{ ...st.fieldLabel, fontSize: 11 }}>נסיעות ₪ (מקס 22.6)</label>
+                          <input type="number" min="8" max="22.6" step="0.1" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.travel} onChange={(e) => updateJobField(j.id, "travel", Math.min(Number(e.target.value) || 0, 22.6))} />
                         </div>
                       </div>
                     </div>
@@ -1579,7 +1582,7 @@ const exportToPDF = () => {
                     />
                     <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
                       <input type="number" min="0" className="st-input" placeholder="תעריף ₪/ש׳" value={newJob.rate} onChange={(e) => setNewJob({ ...newJob, rate: e.target.value })} />
-                      <input type="number" min="8" className="st-input" placeholder="נסיעות ₪" value={newJob.travel} onChange={(e) => setNewJob({ ...newJob, travel: e.target.value })} />
+                      <input type="number" min="8" max="22.6" step="0.1" className="st-input" placeholder="נסיעות ₪ (מקס 22.6)" value={newJob.travel} onChange={(e) => setNewJob({ ...newJob, travel: Math.min(Number(e.target.value) || 0, 22.6).toString() })} />
                     </div>
                     <button className="st-primary-btn" onClick={addJobHandler}><Plus size={16} />הוסף מקום עבודה</button>
                   </div>
