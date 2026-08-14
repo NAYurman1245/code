@@ -695,74 +695,107 @@
         return `${pad(h)}:${pad(m)}:${pad(s)}`;
       }
 
-      const exportToPDF = () => {
-        const div = document.createElement("div");
-        div.style.position = "absolute";
-        div.style.left = "-9999px";
-        div.style.width = "700px";
-        div.style.direction = "rtl";
-        div.style.fontFamily = "'Heebo', sans-serif";
-        div.style.background = "#ffffff";
-        div.style.color = "#000000";
-        div.style.padding = "40px";
-        
-        let html = `<h1 style="text-align:center; margin-bottom: 5px;">דוח משמרות &mdash; ${monthLabel(monthFilter)}</h1>`;
-        if (jobFilter !== "all") {
-          html += `<h3 style="text-align:center; margin-top: 0; color: #555;">${jobName(jobFilter)}</h3>`;
-        }
-        html += `<table style="width:100%; border-collapse: collapse; margin-top: 20px;">
-          <thead>
-            <tr style="background:#f4f4f4;">
-              <th style="border:1px solid #ccc; padding:8px;">תאריך</th>
-              <th style="border:1px solid #ccc; padding:8px;">התחלה</th>
-              <th style="border:1px solid #ccc; padding:8px;">סיום</th>
-              <th style="border:1px solid #ccc; padding:8px;">הפסקה</th>
-              <th style="border:1px solid #ccc; padding:8px;">שעות</th>
-              <th style="border:1px solid #ccc; padding:8px;">תעריף</th>
-              <th style="border:1px solid #ccc; padding:8px;">נסיעות</th>
-              <th style="border:1px solid #ccc; padding:8px;">סה״כ ₪</th>
-            </tr>
-          </thead>
-          <tbody>`;
-          
-        [...monthShifts].reverse().forEach(s => {
-          html += `<tr>
-            <td style="border:1px solid #ccc; padding:8px;">${dateLabel(s.date)}</td>
-            <td style="border:1px solid #ccc; padding:8px;">${s.start}</td>
-            <td style="border:1px solid #ccc; padding:8px;">${s.end}</td>
-            <td style="border:1px solid #ccc; padding:8px;">${s.breakMin}'</td>
-            <td style="border:1px solid #ccc; padding:8px;">${fmtHours(s.mins)}</td>
-            <td style="border:1px solid #ccc; padding:8px;">${s.rate}</td>
-            <td style="border:1px solid #ccc; padding:8px;">${s.travel}</td>
-            <td style="border:1px solid #ccc; padding:8px; font-weight:bold;">${Math.round(payOf(s))}</td>
-          </tr>`;
-        });
-        
-        html += `</tbody></table>`;
-        html += `<div style="margin-top: 30px; font-size: 18px;">
-          <p><b>שכר על שעות:</b> ${fmtMoney(monthTotals.hourly)}</p>
-          <p><b>החזרי נסיעות:</b> ${fmtMoney(monthTotals.travel)}</p>
-          <p><b>סה״כ שעות:</b> ${fmtHours(monthTotals.mins)}</p>
-          <p><b>סה״כ משמרות:</b> ${monthTotals.count}</p>
-          <p><b>סה״כ לתשלום (ברוטו):</b> ${fmtMoney(monthTotals.pay)}</p>`;
-        if (taxPercent > 0) {
-          html += `<p><b>סה״כ לתשלום (נטו משוער):</b> ${fmtMoney(netPay)}</p>`;
-        }
-        html += `</div>`;
-        
-        div.innerHTML = html;
-        document.body.appendChild(div);
-        
-        html2canvas(div, { scale: 2 }).then(canvas => {
-          const imgData = canvas.toDataURL("image/png");
-          const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
-          const pdfWidth = pdf.internal.pageSize.getWidth();
-          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-          pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
-          pdf.save(`דוח-משמרות-${monthFilter}.pdf`);
-          document.body.removeChild(div);
-        });
-      };
+const exportToPDF = () => {
+  const div = document.createElement("div");
+  div.style.position = "absolute";
+  div.style.left = "-9999px";
+  div.style.width = "750px";
+  div.style.direction = "rtl";
+  div.style.fontFamily = "'Heebo', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+  div.style.background = "#ffffff";
+  div.style.color = "#1f2937";
+  div.style.padding = "40px";
+  div.style.boxSizing = "border-box";
+
+  // כותרת ראשית
+  let html = `
+    <div style="border-bottom: 2px solid #e5e7eb; padding-bottom: 20px; margin-bottom: 25px; text-align: center;">
+      <h1 style="margin: 0; font-size: 26px; color: #111827; font-weight: 700;">דוח משמרות &mdash; ${monthLabel(monthFilter)}</h1>
+      ${jobFilter !== "all" ? `<p style="margin: 6px 0 0 0; font-size: 16px; color: #6b7280;">${jobName(jobFilter)}</p>` : ''}
+    </div>
+  `;
+
+  // כרטיסי סיכום (KPIs)
+  html += `
+    <div style="display: flex; justify-content: space-between; gap: 12px; margin-bottom: 25px;">
+      <div style="flex: 1; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; text-align: center;">
+        <span style="font-size: 12px; color: #6b7280; display: block; margin-bottom: 4px;">סה״כ משמרות</span>
+        <strong style="font-size: 18px; color: #111827;">${monthTotals.count}</strong>
+      </div>
+      <div style="flex: 1; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; text-align: center;">
+        <span style="font-size: 12px; color: #6b7280; display: block; margin-bottom: 4px;">סה״כ שעות</span>
+        <strong style="font-size: 18px; color: #111827;">${fmtHours(monthTotals.mins)}</strong>
+      </div>
+      <div style="flex: 1; background: #edf2f7; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; text-align: center;">
+        <span style="font-size: 12px; color: #475569; display: block; margin-bottom: 4px;">סה״כ ברוטו</span>
+        <strong style="font-size: 18px; color: #0f172a;">${fmtMoney(monthTotals.pay)}</strong>
+      </div>
+      ${taxPercent > 0 ? `
+      <div style="flex: 1; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 12px; text-align: center;">
+        <span style="font-size: 12px; color: #047857; display: block; margin-bottom: 4px;">נטו משוער</span>
+        <strong style="font-size: 18px; color: #065f46;">${fmtMoney(netPay)}</strong>
+      </div>
+      ` : ''}
+    </div>
+  `;
+
+  // טבלת משמרות
+  html += `
+    <table style="width:100%; border-collapse: separate; border-spacing: 0; margin-top: 10px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb;">
+      <thead>
+        <tr style="background-color: #0f172a; color: #ffffff;">
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: right;">תאריך</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center;">התחלה</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center;">סיום</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center;">הפסקה</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center;">שעות</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center;">תעריף</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center;">נסיעות</th>
+          <th style="padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: left;">סה״כ ₪</th>
+        </tr>
+      </thead>
+      <tbody>
+  `;
+
+  [...monthShifts].reverse().forEach((s, index) => {
+    const bg = index % 2 === 0 ? "#ffffff" : "#f8fafc";
+    html += `
+      <tr style="background-color: ${bg}; border-bottom: 1px solid #e5e7eb;">
+        <td style="padding: 10px 12px; font-size: 13px; border-bottom: 1px solid #e5e7eb;">${dateLabel(s.date)}</td>
+        <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">${s.start}</td>
+        <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">${s.end}</td>
+        <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">${s.breakMin}'</td>
+        <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">${fmtHours(s.mins)}</td>
+        <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">₪${s.rate}</td>
+        <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">₪${s.travel}</td>
+        <td style="padding: 10px 12px; font-size: 13px; font-weight: bold; text-align: left; color: #0f172a; border-bottom: 1px solid #e5e7eb;">₪${Math.round(payOf(s))}</td>
+      </tr>
+    `;
+  });
+
+  html += `</tbody></table>`;
+
+  // פירוט נוסף בתחתית
+  html += `
+    <div style="margin-top: 20px; padding: 15px; background: #f8fafc; border-radius: 8px; font-size: 13px; color: #475569; display: flex; justify-content: space-between;">
+      <span><b>שכר שעות:</b> ${fmtMoney(monthTotals.hourly)}</span>
+      <span><b>החזרי נסיעות:</b> ${fmtMoney(monthTotals.travel)}</span>
+    </div>
+  `;
+
+  div.innerHTML = html;
+  document.body.appendChild(div);
+
+  html2canvas(div, { scale: 2 }).then(canvas => {
+    const imgData = canvas.toDataURL("image/png");
+    const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
+    const pdfWidth = pdf.internal.pageSize.getWidth();
+    const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+    pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+    pdf.save(`דוח-משמרות-${monthFilter}.pdf`);
+    document.body.removeChild(div);
+  });
+};
 
       const sorted = useMemo(
         () => [...shifts].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.start.localeCompare(a.start))),
