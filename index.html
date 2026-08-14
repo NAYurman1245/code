@@ -90,6 +90,18 @@
     const Download = ({ size = 24 }) => (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
     );
+    const Heart = ({ size = 24, filled = false }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+    );
+    const Upload = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+    );
+    const AlertTriangle = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.86 5.59L4.5 18c-.71 1.24-.1 2.75 1.13 3.46.47.27 1.01.41 1.56.41h12.8c1.38 0 2.5-1.12 2.5-2.5 0-.55-.14-1.09-.41-1.56l-6.36-12.41A2.5 2.5 0 0 0 10.86 5.59z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+    );
+    const TrendingUp = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 17"/><polyline points="23 6 23 12 17 12"/></svg>
+    );
 
     function SimpleBarChart({ data, dark }) {
       const maxPay = Math.max(...data.map(d => d.pay), 1);
@@ -205,6 +217,8 @@
     const DARK_MODE_KEY = "shift-tracker:darkMode";
     const LIVE_SHIFT_KEY = "shift-tracker:liveShift";
     const CONFETTI_SHOWN_KEY = "shift-tracker:confettiShown";
+    const FAVORITES_KEY = "shift-tracker:favorites";
+    const REMINDERS_KEY = "shift-tracker:reminders";
 
     const windowStorage = {
       get: async (key) => {
@@ -220,7 +234,7 @@
     };
 
     const emptyForm = (jobId) => ({
-      date: todayISO(), start: "09:00", end: "17:00", breakMin: "0", rate: "", travel: "", jobId,
+      date: todayISO(), start: "09:00", end: "17:00", breakMin: "0", rate: "", travel: "", jobId, notes: "", isFavorite: false,
     });
 
     function ConfettiCanvas({ active, onDone }) {
@@ -382,6 +396,9 @@
       const [liveElapsed, setLiveElapsed] = useState(0);
       const [showConfetti, setShowConfetti] = useState(false);
       const [confettiShown, setConfettiShown] = useState([]);
+      const [favorites, setFavorites] = useState([]);
+      const [reminders, setReminders] = useState({});
+      const [showWeekly, setShowWeekly] = useState(false);
 
       useEffect(() => {
         (async () => {
@@ -427,6 +444,14 @@
             const res = await windowStorage.get(CONFETTI_SHOWN_KEY);
             if (res && res.value) setConfettiShown(JSON.parse(res.value));
           } catch (e) {}
+          try {
+            const res = await windowStorage.get(FAVORITES_KEY);
+            if (res && res.value) setFavorites(JSON.parse(res.value));
+          } catch (e) {}
+          try {
+            const res = await windowStorage.get(REMINDERS_KEY);
+            if (res && res.value) setReminders(JSON.parse(res.value));
+          } catch (e) {}
           setShifts(loadedShifts);
           setJobs(loadedJobs);
           setForm(emptyForm(loadedJobs[0].id));
@@ -452,6 +477,8 @@
         }
       }, [liveShift, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(CONFETTI_SHOWN_KEY, JSON.stringify(confettiShown)).catch(() => {}); }, [confettiShown, loaded]);
+      useEffect(() => { if (loaded) windowStorage.set(FAVORITES_KEY, JSON.stringify(favorites)).catch(() => {}); }, [favorites, loaded]);
+      useEffect(() => { if (loaded) windowStorage.set(REMINDERS_KEY, JSON.stringify(reminders)).catch(() => {}); }, [reminders, loaded]);
 
       useEffect(() => {
         let timer;
@@ -485,6 +512,7 @@
         setForm({
           date: s.date, start: s.start, end: s.end, breakMin: String(s.breakMin || 0),
           rate: String(s.rate), travel: String(s.travel || 0), jobId: s.jobId || jobs[0]?.id,
+          notes: s.notes || "", isFavorite: s.isFavorite || false,
         });
         setEditingId(s.id);
         setSheetOpen(true);
@@ -502,6 +530,7 @@
           date: form.date, start: form.start, end: form.end,
           breakMin: Number(form.breakMin) || 0, rate: Number(form.rate) || 0,
           travel: Number(form.travel) || 0, jobId: form.jobId, mins,
+          notes: form.notes || "", isFavorite: form.isFavorite || false,
         };
         if (editingId) {
           setShifts((s) => s.map((x) => (x.id === editingId ? { ...x, ...payload } : x)));
@@ -560,10 +589,103 @@
           id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
           date: todayISO(), start: startStr, end: endStr,
           breakMin: 0, rate: liveShift.rate, travel: liveShift.travel,
-          jobId: liveShift.jobId, mins
+          jobId: liveShift.jobId, mins, notes: "", isFavorite: false,
         };
         setShifts(s => [newShift, ...s]);
         setLiveShift(null);
+      }
+
+      function getWeekStats(date) {
+        const d = new Date(date + "T00:00:00");
+        const dayOfWeek = d.getDay();
+        const startOfWeek = new Date(d);
+        startOfWeek.setDate(d.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
+        
+        const weekStart = `${startOfWeek.getFullYear()}-${pad(startOfWeek.getMonth() + 1)}-${pad(startOfWeek.getDate())}`;
+        const weekEnd = new Date(startOfWeek);
+        weekEnd.setDate(startOfWeek.getDate() + 6);
+        const weekEndStr = `${weekEnd.getFullYear()}-${pad(weekEnd.getMonth() + 1)}-${pad(weekEnd.getDate())}`;
+        
+        const weekShifts = jobFiltered.filter(s => s.date >= weekStart && s.date <= weekEndStr);
+        let mins = 0, pay = 0;
+        weekShifts.forEach(s => {
+          mins += s.mins;
+          pay += payOf(s);
+        });
+        return { mins, pay, count: weekShifts.count, weekStart, weekEnd: weekEndStr };
+      }
+
+      function toggleFavorite(id) {
+        setFavorites(prev => prev.includes(id) ? prev.filter(f => f !== id) : [...prev, id]);
+      }
+
+      const isFavorite = (id) => favorites.includes(id);
+
+      function exportShiftsToCSV() {
+        const csvContent = [
+          ["תאריך", "התחלה", "סיום", "הפסקה (דקות)", "שעות", "תעריף", "נסיעות", "סה״כ ₪", "מקום עבודה", "הערות"],
+          ...monthShifts.map(s => [
+            dateLabel(s.date),
+            s.start,
+            s.end,
+            s.breakMin,
+            fmtHours(s.mins),
+            s.rate,
+            s.travel,
+            Math.round(payOf(s)),
+            jobName(s.jobId),
+            s.notes || ""
+          ])
+        ].map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+        
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `משמרות-${monthFilter}.csv`;
+        link.click();
+      }
+
+      function importShiftsFromCSV(e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          try {
+            const csv = event.target?.result;
+            const lines = csv.split("\n").slice(1);
+            const newShifts = [];
+            
+            lines.forEach(line => {
+              if (!line.trim()) return;
+              const cols = line.split(",").map(c => c.replace(/^"|"$/g, ""));
+              if (cols.length < 8) return;
+              
+              const newShift = {
+                id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                date: cols[0],
+                start: cols[1],
+                end: cols[2],
+                breakMin: Number(cols[3]) || 0,
+                rate: Number(cols[5]) || 0,
+                travel: Number(cols[6]) || 0,
+                jobId: jobs[0]?.id,
+                mins: shiftMinutes(cols[1], cols[2], cols[3]),
+                notes: cols[9] || "",
+                isFavorite: false,
+              };
+              newShifts.push(newShift);
+            });
+            
+            if (newShifts.length > 0) {
+              setShifts(prev => [...newShifts, ...prev]);
+              alert(`✅ הוסיפו ${newShifts.length} משמרות בהצלחה!`);
+            }
+          } catch (err) {
+            alert("❌ שגיאה בייבוא הקובץ");
+          }
+        };
+        reader.readAsText(file);
       }
 
       function fmtElapsed(secs) {
@@ -724,6 +846,25 @@
         return 0;
       }, [monthTotals.pay, monthFilter]);
 
+      const weeklyStats = useMemo(() => {
+        const today = todayISO();
+        return getWeekStats(today);
+      }, [jobFiltered]);
+
+      const hoursWarnings = useMemo(() => {
+        const warnings = [];
+        monthShifts.forEach(s => {
+          if (s.mins > 480) { // 8 hours
+            warnings.push({ id: s.id, msg: `משמרה ארוכה: ${fmtHours(s.mins)}` });
+          }
+        });
+        return warnings;
+      }, [monthShifts]);
+
+      const favoriteShifts = useMemo(() => {
+        return shifts.filter(s => isFavorite(s.id));
+      }, [shifts, favorites]);
+
       useEffect(() => {
         if (loaded && monthlyGoal > 0 && monthTotals.pay >= monthlyGoal && !confettiShown.includes(monthFilter)) {
           setShowConfetti(true);
@@ -749,6 +890,7 @@
             }
             .st-input:focus { border-color: #E8952E; }
             .st-input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.6; ${darkMode ? 'filter: invert(1);' : ''} }
+            textarea.st-input { font-family: 'Heebo', sans-serif; }
             .st-fab {
               background: #E8952E; color: #FFFFFF; border: none; border-radius: 50%; width: 56px; height: 56px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
@@ -999,36 +1141,53 @@
                     {monthShifts.length === 0 ? (
                       <div style={st.empty}>אין עדיין משמרות בחודש הזה.<br />לחצו על + כדי להוסיף אחת.</div>
                     ) : (
-                      monthShifts.map((s, idx) => (
-                        <div key={s.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
-                          <SwipeableRow onDelete={() => removeShift(s.id)} dark={darkMode}>
-                            <div className="st-row" onClick={() => openEditSheet(s)}>
-                              {jobs.length > 1 && <span style={{ width: 7, height: 7, borderRadius: "50%", background: jobColor(s.jobId), flexShrink: 0 }} />}
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={st.rowDate}>{dateLabel(s.date)}</div>
-                                <div style={st.rowTime}>
-                                  {s.start}–{s.end}
-                                  {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
-                                  {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
-                                  {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
+                      <>
+                        {hoursWarnings.length > 0 && (
+                          <div style={{ background: darkMode ? "#4A2A2A" : "#FFF5E6", border: `1px solid ${darkMode ? '#6B3A3A' : '#FFE0B2'}`, borderRadius: 10, padding: "10px 12px", marginBottom: 12, display: "flex", alignItems: "flex-start", gap: 8 }}>
+                            <AlertTriangle size={16} color={darkMode ? "#FF9800" : "#E65100"} style={{ marginTop: 2, flexShrink: 0 }} />
+                            <div style={{ fontSize: 12, color: darkMode ? "#FFCC80" : "#D84315" }}>
+                              ⚠️ יש {hoursWarnings.length} משמרות ארוכות
+                            </div>
+                          </div>
+                        )}
+                        {monthShifts.map((s, idx) => (
+                          <div key={s.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
+                            <SwipeableRow onDelete={() => removeShift(s.id)} dark={darkMode}>
+                              <div className="st-row" onClick={() => openEditSheet(s)}>
+                                {jobs.length > 1 && <span style={{ width: 7, height: 7, borderRadius: "50%", background: jobColor(s.jobId), flexShrink: 0 }} />}
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={st.rowDate}>
+                                    {s.isFavorite && <span style={{ marginRight: 6, color: "#E8952E" }}>⭐</span>}
+                                    {dateLabel(s.date)}
+                                  </div>
+                                  <div style={st.rowTime}>
+                                    {s.start}–{s.end}
+                                    {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
+                                    {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                    {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
+                                  </div>
+                                  {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginTop: 4 }}>📝 {s.notes}</div>}
+                                </div>
+                                <div style={st.rowRight}>
+                                  <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
+                                  <div style={st.rowHours}>{fmtHours(s.mins)} ש'</div>
+                                </div>
+                                <div style={{ display: "flex" }}>
+                                  <button className="st-del" onClick={(e) => { e.stopPropagation(); toggleFavorite(s.id); }} title={isFavorite(s.id) ? "הסר מ״אהובות״" : "הוסף לאהובות"}>
+                                    <Heart size={17} filled={isFavorite(s.id)} />
+                                  </button>
+                                  <button className="st-del" onClick={(e) => { e.stopPropagation(); duplicateShift(s); }} title="שכפל משמרת">
+                                    <Copy size={17} />
+                                  </button>
+                                  <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
+                                    <Trash2 size={17} />
+                                  </button>
                                 </div>
                               </div>
-                              <div style={st.rowRight}>
-                                <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
-                                <div style={st.rowHours}>{fmtHours(s.mins)} ש'</div>
-                              </div>
-                              <div style={{ display: "flex" }}>
-                                <button className="st-del" onClick={(e) => { e.stopPropagation(); duplicateShift(s); }} title="שכפל משמרת">
-                                  <Copy size={17} />
-                                </button>
-                                <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
-                                  <Trash2 size={17} />
-                                </button>
-                              </div>
-                            </div>
-                          </SwipeableRow>
-                        </div>
-                      ))
+                            </SwipeableRow>
+                          </div>
+                        ))}
+                      </>
                     )}
                   </div>
                 )}
@@ -1079,12 +1238,16 @@
                                     {s.travel > 8 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
                                     {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
                                   </div>
+                                  {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginTop: 4 }}>📝 {s.notes}</div>}
                                 </div>
                                 <div style={st.rowRight}>
                                   <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
                                   <div style={st.rowHours}>{fmtHours(s.mins)} ש'</div>
                                 </div>
                                 <div style={{ display: "flex" }}>
+                                  <button className="st-del" onClick={(e) => { e.stopPropagation(); toggleFavorite(s.id); }} title={isFavorite(s.id) ? "הסר מ״אהובות״" : "הוסף לאהובות"}>
+                                    <Heart size={17} filled={isFavorite(s.id)} />
+                                  </button>
                                   <button className="st-del" onClick={(e) => { e.stopPropagation(); duplicateShift(s); }} title="שכפל משמרת">
                                     <Copy size={17} />
                                   </button>
@@ -1112,6 +1275,13 @@
                     <button className="st-export-btn" onClick={exportToPDF}>
                       <Download size={16} /> ייצוא דוח משמרות לחודש נוכחי (PDF)
                     </button>
+                    <button className="st-export-btn" onClick={exportShiftsToCSV}>
+                      <Download size={16} /> ייצוא משמרות ל-CSV
+                    </button>
+                    <label className="st-export-btn" style={{ cursor: "pointer", background: darkMode ? "#3D3220" : "#FFF6E4", color: "#E8952E", border: `1.5px solid #E8952E`, justifyContent: "center" }}>
+                      <Upload size={16} /> יבוא משמרות מ-CSV
+                      <input type="file" accept=".csv" onChange={importShiftsFromCSV} style={{ display: "none" }} />
+                    </label>
                     <div style={{ marginTop: 14 }}>
                       {[...statsData].reverse().map((m, idx) => (
                         <div key={m.ym} className="st-row st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
@@ -1120,6 +1290,75 @@
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {view === "weekly" && (
+                  <div style={st.listSection}>
+                    <div style={st.listTitle}>הכנסה שבועית</div>
+                    <div style={{ ...st.earningsCard, marginBottom: 20 }}>
+                      <div style={st.earningsCardTop}>
+                        <div>
+                          <div style={st.earningsLabel}>השבוע</div>
+                          <div style={st.earningsValue}>{fmtMoney(weeklyStats.pay)}</div>
+                        </div>
+                      </div>
+                      <div style={st.earningsBreakdown}>
+                        <div style={st.breakdownItem}>
+                          <span style={st.breakdownLabel}>שעות</span>
+                          <span style={st.breakdownValue}>{fmtHours(weeklyStats.mins)}</span>
+                        </div>
+                        <div style={st.breakdownDivider} />
+                        <div style={st.breakdownItem}>
+                          <span style={st.breakdownLabel}>משמרות</span>
+                          <span style={st.breakdownValue}>{weeklyStats.count}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {view === "favorites" && (
+                  <div style={st.listSection}>
+                    <div style={st.listTitle}>⭐ משמרות אהובות</div>
+                    {favoriteShifts.length === 0 ? (
+                      <div style={st.empty}>אין עדיין משמרות אהובות.<br />לחצו על הלב בתוך משמרה כדי להוסיף אותה כאהובה.</div>
+                    ) : (
+                      favoriteShifts.map((s, idx) => (
+                        <div key={s.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
+                          <SwipeableRow onDelete={() => removeShift(s.id)} dark={darkMode}>
+                            <div className="st-row" onClick={() => openEditSheet(s)}>
+                              {jobs.length > 1 && <span style={{ width: 7, height: 7, borderRadius: "50%", background: jobColor(s.jobId), flexShrink: 0 }} />}
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={st.rowDate}>{dateLabel(s.date)}</div>
+                                <div style={st.rowTime}>
+                                  {s.start}–{s.end}
+                                  {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
+                                  {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                  {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
+                                </div>
+                                {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginTop: 4 }}>📝 {s.notes}</div>}
+                              </div>
+                              <div style={st.rowRight}>
+                                <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
+                                <div style={st.rowHours}>{fmtHours(s.mins)} ש'</div>
+                              </div>
+                              <div style={{ display: "flex" }}>
+                                <button className="st-del" onClick={(e) => { e.stopPropagation(); toggleFavorite(s.id); }} title="הסר מאהובות">
+                                  <Heart size={17} filled={true} />
+                                </button>
+                                <button className="st-del" onClick={(e) => { e.stopPropagation(); duplicateShift(s); }} title="שכפל משמרת">
+                                  <Copy size={17} />
+                                </button>
+                                <button className="st-del" onClick={(e) => { e.stopPropagation(); removeShift(s.id); }} title="מחק משמרת">
+                                  <Trash2 size={17} />
+                                </button>
+                              </div>
+                            </div>
+                          </SwipeableRow>
+                        </div>
+                      ))
+                    )}
                   </div>
                 )}
               </div>
@@ -1137,6 +1376,12 @@
               </button>
               <button className="st-tab" style={{ color: view === "calendar" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("calendar")}>
                 <Calendar size={19} />לוח שנה
+              </button>
+              <button className="st-tab" style={{ color: view === "weekly" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("weekly")}>
+                <TrendingUp size={19} />שבועי
+              </button>
+              <button className="st-tab" style={{ color: view === "favorites" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("favorites")}>
+                <Heart size={19} />אהובות
               </button>
               <button className="st-tab" style={{ color: view === "stats" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("stats")}>
                 <BarChart3 size={19} />סטטיסטיקה
@@ -1205,6 +1450,22 @@
                   <div style={st.sheetField}>
                     <label style={st.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />החזר נסיעות (₪)</label>
                     <input type="number" min="8" className="st-input" value={form.travel} onChange={(e) => setForm({ ...form, travel: e.target.value })} />
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>📝 הערות (אופציונלי)</label>
+                    <textarea 
+                      className="st-input" 
+                      placeholder="הוסף הערות או תגיות לעבודה הזו..."
+                      value={form.notes} 
+                      onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                      style={{ minHeight: "60px", fontFamily: "'Heebo', sans-serif", resize: "vertical" }}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+                    <button className={`st-toggle ${form.isFavorite ? 'st-toggle-on' : ''}`} onClick={() => setForm({ ...form, isFavorite: !form.isFavorite })}></button>
+                    <span style={{ fontWeight: 600, color: darkMode ? '#E4E5E9' : '#1E2430' }}>⭐ הוסף לאהובות</span>
                   </div>
 
                   <button className="st-primary-btn" onClick={saveShift}>
@@ -1288,6 +1549,17 @@
                       <input type="number" min="8" className="st-input" placeholder="נסיעות ₪" value={newJob.travel} onChange={(e) => setNewJob({ ...newJob, travel: e.target.value })} />
                     </div>
                     <button className="st-primary-btn" onClick={addJobHandler}><Plus size={16} />הוסף מקום עבודה</button>
+                  </div>
+
+                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: darkMode ? '#E4E5E9' : '#1E2430', marginBottom: 10 }}>💾 ניהול נתונים</div>
+                    <button className="st-export-btn" onClick={exportShiftsToCSV} style={{ marginTop: 8 }}>
+                      <Download size={16} /> ייצוא כל המשמרות ל-CSV
+                    </button>
+                    <label className="st-export-btn" style={{ cursor: "pointer", marginTop: 8, background: darkMode ? "#3D3220" : "#FFF6E4", color: "#E8952E", border: `1.5px solid #E8952E`, justifyContent: "center", marginBottom: 0 }}>
+                      <Upload size={16} /> יבוא משמרות מ-CSV
+                      <input type="file" accept=".csv" onChange={importShiftsFromCSV} style={{ display: "none" }} />
+                    </label>
                   </div>
                 </div>
               </>
