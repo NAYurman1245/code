@@ -618,6 +618,8 @@
         
         html += `</tbody></table>`;
         html += `<div style="margin-top: 30px; font-size: 18px;">
+          <p><b>שכר על שעות:</b> ${fmtMoney(monthTotals.hourly)}</p>
+          <p><b>החזרי נסיעות:</b> ${fmtMoney(monthTotals.travel)}</p>
           <p><b>סה״כ שעות:</b> ${fmtHours(monthTotals.mins)}</p>
           <p><b>סה״כ משמרות:</b> ${monthTotals.count}</p>
           <p><b>סה״כ לתשלום (ברוטו):</b> ${fmtMoney(monthTotals.pay)}</p>`;
@@ -662,9 +664,14 @@
       }, [shifts, monthFilter]);
 
       const monthTotals = useMemo(() => {
-        let mins = 0, pay = 0;
-        monthShifts.forEach((s) => { mins += s.mins; pay += payOf(s); });
-        return { mins, pay, count: monthShifts.length };
+        let mins = 0, pay = 0, hourly = 0, travel = 0;
+        monthShifts.forEach((s) => {
+          mins += s.mins;
+          hourly += (s.mins / 60) * s.rate;
+          travel += s.travel || 0;
+          pay += payOf(s);
+        });
+        return { mins, pay, hourly, travel, count: monthShifts.length };
       }, [monthShifts]);
 
       const allTimeTotals = useMemo(() => {
@@ -908,6 +915,18 @@
                         ))}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                <div style={st.earningsBreakdown}>
+                  <div style={st.breakdownItem}>
+                    <span style={st.breakdownLabel}>שכר על שעות</span>
+                    <span style={st.breakdownValue}>{fmtMoney(monthTotals.hourly)}</span>
+                  </div>
+                  <div style={st.breakdownDivider} />
+                  <div style={st.breakdownItem}>
+                    <span style={st.breakdownLabel}>החזרי נסיעות</span>
+                    <span style={st.breakdownValue}>{fmtMoney(monthTotals.travel)}</span>
                   </div>
                 </div>
 
@@ -1304,6 +1323,11 @@
         earningsLabel: { fontSize: 12.5, color: cardText, marginBottom: 4, fontWeight: 500 },
         earningsValue: { fontFamily: "'Roboto Mono', monospace", fontSize: 34, fontWeight: 700, color: cardValue, lineHeight: 1.1 },
         netLine: { fontSize: 12, color: cardText, marginTop: 4 },
+        earningsBreakdown: { display: "grid", gridTemplateColumns: "1fr 1px 1fr", gap: 12, alignItems: "center", borderTop: `1px dashed ${cardDivider}`, paddingTop: 14, marginBottom: 14 },
+        breakdownItem: { display: "flex", flexDirection: "column", gap: 3 },
+        breakdownLabel: { fontSize: 11.5, color: cardText, fontWeight: 500 },
+        breakdownValue: { fontFamily: "'Roboto Mono', monospace", fontSize: 17, fontWeight: 700, color: cardValue },
+        breakdownDivider: { width: 1, height: 34, background: cardDivider, justifySelf: "center" },
         earningsStats: { display: "flex", alignItems: "center", gap: 14, borderTop: `1px dashed ${cardDivider}`, paddingTop: 14 },
         statItem: { display: "flex", alignItems: "center", gap: 6 },
         statValue: { fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14.5, color: cardValue },
