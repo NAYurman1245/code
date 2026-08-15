@@ -147,6 +147,9 @@
     const PiggyBank = ({ size = 24 }) => (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"/><path d="M2 9v1c0 1.1.9 2 2 2h1"/><path d="M16 11h.01"/></svg>
     );
+    const WhatsAppIcon = ({ size = 18 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="#25D366"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.886-9.886 9.886m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
+    );
 
     // ==========================================
     // Constants & Helpers
@@ -155,6 +158,8 @@
     const HE_MONTHS_SHORT = ["ינו","פבר","מרץ","אפר","מאי","יונ","יול","אוג","ספט","אוק","נוב","דצמ"];
     const HE_DAYS = ["א","ב","ג","ד","ה","ו","ש"];
     const JOB_COLORS = ["#E8952E", "#4C7A92", "#8A6D3B", "#7B8B4E", "#B0577D", "#5C6BC0", "#00897B"];
+    const GOAL_ICONS = ["🎯", "✈️", "🚗", "🏠", "💻", "🛡️", "🎁", "🎓", "💰", "💍", "🏖️", "🎮", "🛵", "⛺"];
+    const GOAL_COLORS = ["#E8952E", "#4C7A92", "#00897B", "#B0577D", "#5C6BC0", "#D9534F"];
 
     function pad(n) { return String(n).padStart(2, "0"); }
 
@@ -234,6 +239,7 @@
     const CURRENT_PAGE_KEY = "finance-app:currentPage";
     const DEBTS_KEY = "finance-app:debts";
     const ACCOUNTS_KEY = "finance-app:accounts";
+    const SAVINGS_GOALS_KEY = "finance-app:savingsGoals";
     const FINANCE_TRANSACTIONS_KEY = "finance-app:transactions";
 
     const windowStorage = {
@@ -256,6 +262,7 @@
     const emptyDebtForm = () => ({
       id: null,
       person: "",
+      phone: "",
       amount: "",
       type: "i_owe", // 'i_owe' | 'they_owe_me'
       notes: "",
@@ -270,6 +277,17 @@
       name: "",
       type: "bank", // 'bank' | 'cash' | 'savings' | 'investment'
       balance: "",
+      notes: ""
+    });
+
+    const emptySavingsGoalForm = () => ({
+      id: null,
+      name: "",
+      targetAmount: "",
+      currentAmount: "0",
+      icon: "🎯",
+      color: "#E8952E",
+      targetDate: "",
       notes: ""
     });
 
@@ -463,7 +481,7 @@
     // ==========================================
     // LANDING PAGE (דף נחיתה ראשי)
     // ==========================================
-    function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [], accounts = [] }) {
+    function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [], accounts = [], savingsGoals = [] }) {
       const monthShifts = useMemo(() => {
         const currentYM = `${new Date().getFullYear()}-${pad(new Date().getMonth() + 1)}`;
         return (shifts || []).filter(s => s && s.date && String(s.date).startsWith(currentYM));
@@ -482,6 +500,10 @@
         return (debts || []).filter(d => d && !d.isPaid && d.type === "i_owe").reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
       }, [debts]);
 
+      const totalSavings = useMemo(() => {
+        return (savingsGoals || []).reduce((sum, g) => sum + (Number(g.currentAmount) || 0), 0);
+      }, [savingsGoals]);
+
       return (
         <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", padding: "0 12px", background: darkMode ? "#141619" : "#F2EFE9" }}>
           <div style={{ width: "100%", maxWidth: 480, minHeight: "100vh", display: "flex", flexDirection: "column", padding: "20px 8px 40px" }}>
@@ -494,7 +516,7 @@
                 </div>
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 18, color: darkMode ? '#E4E5E9' : '#1E2430', lineHeight: 1.2 }}>המרכז הפיננסי</div>
-                  <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>ניהול משכורות, כספים וחובות</div>
+                  <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>ניהול משכורות, חסכונות וחובות</div>
                 </div>
               </div>
               <button 
@@ -523,21 +545,27 @@
                 מה תרצה לנהל היום?
               </h1>
               <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#A5A9B2' : '#6B7280', lineHeight: 1.5 }}>
-                בחר באחת המערכות למעקב מסודר אחר שעות העבודה, המשכורות והכסף האישי שלך.
+                בחר באחת המערכות למעקב מסודר אחר שעות העבודה, המשכורות, החסכונות והכסף האישי שלך.
               </p>
 
               {/* Quick glance metrics */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 18, paddingTop: 16, borderTop: `1px dashed ${darkMode ? '#5A4D2E' : '#E9CE87'}` }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 18, paddingTop: 16, borderTop: `1px dashed ${darkMode ? '#5A4D2E' : '#E9CE87'}` }}>
                 <div>
-                  <div style={{ fontSize: 11.5, color: darkMode ? '#C4A254' : '#8A6D3B' }}>משכורת החודש</div>
-                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 16, color: darkMode ? '#E8C567' : '#5C4319' }}>
+                  <div style={{ fontSize: 11, color: darkMode ? '#C4A254' : '#8A6D3B' }}>משכורת החודש</div>
+                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#E8C567' : '#5C4319' }}>
                     {fmtMoney(monthlyEarnings)}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11.5, color: darkMode ? '#C4A254' : '#8A6D3B' }}>חובות פתוחים לאנשים</div>
-                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 16, color: totalOwedByMe > 0 ? "#D9534F" : (darkMode ? '#E8C567' : '#5C4319') }}>
+                  <div style={{ fontSize: 11, color: darkMode ? '#C4A254' : '#8A6D3B' }}>חובות לאנשים</div>
+                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: totalOwedByMe > 0 ? "#D9534F" : (darkMode ? '#E8C567' : '#5C4319') }}>
                     {fmtMoney(totalOwedByMe)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: darkMode ? '#C4A254' : '#8A6D3B' }}>בתוך קופות חיסכון</div>
+                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#00897B" }}>
+                    {fmtMoney(totalSavings)}
                   </div>
                 </div>
               </div>
@@ -621,7 +649,7 @@
                         ניהול כספים
                       </div>
                       <div style={{ fontSize: 12.5, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
-                        חובות לאנשים, יתרות והוצאות
+                        חובות, קופות חיסכון, יתרות ותנועות
                       </div>
                     </div>
                   </div>
@@ -631,14 +659,14 @@
                 </div>
 
                 <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#A5A9B2' : '#6B7280', lineHeight: 1.5 }}>
-                  ניהול כל הכספים האישיים שלך: רישום חובות לאנשים עם הערות ותאריכים, מעקב כספים שחייבים לך, ניהול חשבונות והוצאות כלליות.
+                  ניהול כל הכספים האישיים שלך: רישום חובות לאנשים עם הערות ושיתוף WhatsApp, קופות חיסכון עם יעדים גרפיים, חשבונות והוצאות.
                 </p>
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
                   <span className="st-tag" style={{ color: "#4C7A92" }}>🤝 חובות והלוואות</span>
-                  <span className="st-tag" style={{ color: "#4C7A92" }}>📝 הערות ומעקב</span>
-                  <span className="st-tag" style={{ color: "#4C7A92" }}>🏦 חשבונות ויתרות</span>
-                  <span className="st-tag" style={{ color: "#4C7A92" }}>📊 סיכום שווי</span>
+                  <span className="st-tag" style={{ color: "#25D366" }}>💬 שיתוף WhatsApp</span>
+                  <span className="st-tag" style={{ color: "#E8952E" }}>🎯 קופות חיסכון</span>
+                  <span className="st-tag" style={{ color: "#00897B" }}>🏦 יתרות ושווי</span>
                 </div>
               </div>
 
@@ -660,9 +688,10 @@
     function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
       const [debts, setDebts] = useState([]);
       const [accounts, setAccounts] = useState([]);
+      const [savingsGoals, setSavingsGoals] = useState([]);
       const [transactions, setTransactions] = useState([]);
       const [loaded, setLoaded] = useState(false);
-      const [subView, setSubView] = useState("debts"); // 'debts' | 'accounts' | 'transactions'
+      const [subView, setSubView] = useState("debts"); // 'debts' | 'savings' | 'accounts' | 'transactions'
       const [debtFilter, setDebtFilter] = useState("all"); // 'all' | 'i_owe' | 'they_owe_me' | 'open' | 'paid'
       
       // Modals
@@ -671,6 +700,14 @@
       
       const [accountModalOpen, setAccountModalOpen] = useState(false);
       const [accountForm, setAccountForm] = useState(emptyAccountForm());
+
+      const [savingsModalOpen, setSavingsModalOpen] = useState(false);
+      const [savingsForm, setSavingsForm] = useState(emptySavingsGoalForm());
+
+      const [depositModalOpen, setDepositModalOpen] = useState(false);
+      const [activeGoalForDeposit, setActiveGoalForDeposit] = useState(null);
+      const [depositAmount, setDepositAmount] = useState("");
+      const [depositType, setDepositType] = useState("deposit"); // 'deposit' | 'withdraw'
 
       const [txModalOpen, setTxModalOpen] = useState(false);
       const [txForm, setTxForm] = useState(emptyTransactionForm());
@@ -693,6 +730,16 @@
             }
           } catch(e) {}
           try {
+            const sRes = await windowStorage.get(SAVINGS_GOALS_KEY);
+            if (sRes && sRes.value) setSavingsGoals(JSON.parse(sRes.value));
+            else {
+              setSavingsGoals([
+                { id: "sg1", name: "חופשה בחו״ל", targetAmount: 8000, currentAmount: 3500, icon: "✈️", color: "#E8952E", targetDate: "2026-10-01", notes: "כרטיסי טיסה ומלון" },
+                { id: "sg2", name: "קרן ביטחון", targetAmount: 15000, currentAmount: 9000, icon: "🛡️", color: "#00897B", targetDate: "", notes: "חיסכון לביטחון אישי" }
+              ]);
+            }
+          } catch(e) {}
+          try {
             const tRes = await windowStorage.get(FINANCE_TRANSACTIONS_KEY);
             if (tRes && tRes.value) setTransactions(JSON.parse(tRes.value));
           } catch(e) {}
@@ -703,6 +750,7 @@
       // Persist data
       useEffect(() => { if (loaded) windowStorage.set(DEBTS_KEY, JSON.stringify(debts)).catch(() => {}); }, [debts, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(ACCOUNTS_KEY, JSON.stringify(accounts)).catch(() => {}); }, [accounts, loaded]);
+      useEffect(() => { if (loaded) windowStorage.set(SAVINGS_GOALS_KEY, JSON.stringify(savingsGoals)).catch(() => {}); }, [savingsGoals, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(FINANCE_TRANSACTIONS_KEY, JSON.stringify(transactions)).catch(() => {}); }, [transactions, loaded]);
 
       // Debt calculations
@@ -718,9 +766,13 @@
         return (accounts || []).reduce((s, a) => s + (Number(a.balance) || 0), 0);
       }, [accounts]);
 
+      const totalSavings = useMemo(() => {
+        return (savingsGoals || []).reduce((s, g) => s + (Number(g.currentAmount) || 0), 0);
+      }, [savingsGoals]);
+
       const netWorth = useMemo(() => {
-        return totalAccountsBalance + totalTheyOweMe - totalIOwe;
-      }, [totalAccountsBalance, totalTheyOweMe, totalIOwe]);
+        return totalAccountsBalance + totalSavings + totalTheyOweMe - totalIOwe;
+      }, [totalAccountsBalance, totalSavings, totalTheyOweMe, totalIOwe]);
 
       // Filtered debts
       const filteredDebts = useMemo(() => {
@@ -741,7 +793,7 @@
       }
 
       function openEditDebt(d) {
-        setDebtForm({ ...d });
+        setDebtForm({ ...d, phone: d.phone || "" });
         setDebtModalOpen(true);
       }
 
@@ -750,6 +802,7 @@
         const payload = {
           ...debtForm,
           person: debtForm.person.trim(),
+          phone: (debtForm.phone || "").trim(),
           amount: Number(debtForm.amount) || 0,
           date: debtForm.date || todayISO()
         };
@@ -774,6 +827,87 @@
 
       function deleteDebt(id) {
         setDebts(prev => prev.filter(d => d.id !== id));
+      }
+
+      // Feature 3: WhatsApp Share
+      function shareDebtWhatsApp(d) {
+        const isIOwe = d.type === "i_owe";
+        let msg = "";
+        if (isIOwe) {
+          msg = `היי ${d.person}, מה שלומך? רציתי להזכיר לעצמי ולעדכן אותך לגבי הסכום שאני חייב/ת לך: ${fmtMoney(d.amount)}${d.notes ? ` (על: ${d.notes})` : ""}${d.dueDate ? ` - מועד פירעון מתוכנן: ${d.dueDate}` : ""}. אסדיר זאת בהקדם!`;
+        } else {
+          msg = `היי ${d.person}, מה שלומך? תזכורת ידידותית לגבי החוב בסך ${fmtMoney(d.amount)}${d.notes ? ` (על: ${d.notes})` : ""}${d.dueDate ? ` - מועד מבוקש: ${d.dueDate}` : ""}. תודה רבה!`;
+        }
+        
+        let cleanPhone = (d.phone || "").replace(/[^0-9]/g, "");
+        if (cleanPhone.startsWith("0")) {
+          cleanPhone = "972" + cleanPhone.slice(1);
+        }
+        
+        let url = "";
+        if (cleanPhone) {
+          url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+        } else {
+          url = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+        }
+        window.open(url, "_blank");
+      }
+
+      // Handlers for Savings Goals (Feature 4)
+      function openAddSavingsGoal() {
+        setSavingsForm(emptySavingsGoalForm());
+        setSavingsModalOpen(true);
+      }
+
+      function openEditSavingsGoal(g) {
+        setSavingsForm({ ...g });
+        setSavingsModalOpen(true);
+      }
+
+      function saveSavingsGoal() {
+        if (!savingsForm.name.trim() || !savingsForm.targetAmount) return;
+        const payload = {
+          ...savingsForm,
+          name: savingsForm.name.trim(),
+          targetAmount: Number(savingsForm.targetAmount) || 0,
+          currentAmount: Number(savingsForm.currentAmount) || 0,
+          icon: savingsForm.icon || "🎯",
+          color: savingsForm.color || "#E8952E"
+        };
+
+        if (savingsForm.id) {
+          setSavingsGoals(prev => prev.map(g => g.id === savingsForm.id ? payload : g));
+        } else {
+          setSavingsGoals(prev => [...prev, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...payload }]);
+        }
+        setSavingsModalOpen(false);
+      }
+
+      function deleteSavingsGoal(id) {
+        setSavingsGoals(prev => prev.filter(g => g.id !== id));
+      }
+
+      function openDepositModal(g, type = "deposit") {
+        setActiveGoalForDeposit(g);
+        setDepositType(type);
+        setDepositAmount("");
+        setDepositModalOpen(true);
+      }
+
+      function submitDepositWithdraw() {
+        if (!activeGoalForDeposit || !depositAmount) return;
+        const amt = Number(depositAmount) || 0;
+        if (amt <= 0) return;
+
+        setSavingsGoals(prev => prev.map(g => {
+          if (g.id === activeGoalForDeposit.id) {
+            const current = Number(g.currentAmount) || 0;
+            const newAmount = depositType === "deposit" ? (current + amt) : Math.max(0, current - amt);
+            return { ...g, currentAmount: newAmount };
+          }
+          return g;
+        }));
+        setDepositModalOpen(false);
       }
 
       // Handlers for Accounts
@@ -870,7 +1004,7 @@
               }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
                   <div>
-                    <div style={{ fontSize: 12.5, color: darkMode ? '#8EBDD0' : '#356377', fontWeight: 600 }}>שווי כספי נטו (חשבונות + חובות)</div>
+                    <div style={{ fontSize: 12.5, color: darkMode ? '#8EBDD0' : '#356377', fontWeight: 600 }}>שווי כספי נטו (חשבונות + חסכונות + חובות)</div>
                     <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 32, fontWeight: 800, color: netWorth >= 0 ? (darkMode ? '#B5E2F2' : '#1D4556') : "#D9534F" }}>
                       {fmtMoney(netWorth)}
                     </div>
@@ -880,22 +1014,31 @@
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, borderTop: `1px dashed ${darkMode ? '#2A4B5C' : '#B8DCE8'}`, paddingTop: 12 }}>
-                  <div style={{ background: darkMode ? 'rgba(217,83,79,0.15)' : '#FFF0F0', padding: "10px 12px", borderRadius: 12, border: `1px solid ${darkMode ? '#5C2828' : '#FCD8D8'}` }}>
-                    <div style={{ fontSize: 11.5, color: darkMode ? '#F29B9B' : '#C93B3B', fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
-                      <ArrowUpRight size={13} /> אני חייב לאנשים
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, borderTop: `1px dashed ${darkMode ? '#2A4B5C' : '#B8DCE8'}`, paddingTop: 12 }}>
+                  <div style={{ background: darkMode ? 'rgba(217,83,79,0.15)' : '#FFF0F0', padding: "8px 10px", borderRadius: 12, border: `1px solid ${darkMode ? '#5C2828' : '#FCD8D8'}` }}>
+                    <div style={{ fontSize: 10.5, color: darkMode ? '#F29B9B' : '#C93B3B', fontWeight: 600, display: "flex", alignItems: "center", gap: 3 }}>
+                      <ArrowUpRight size={12} /> אני חייב
                     </div>
-                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 17, color: "#D9534F", marginTop: 2 }}>
+                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#D9534F", marginTop: 2 }}>
                       {fmtMoney(totalIOwe)}
                     </div>
                   </div>
                   
-                  <div style={{ background: darkMode ? 'rgba(0,137,123,0.15)' : '#EBF8F6', padding: "10px 12px", borderRadius: 12, border: `1px solid ${darkMode ? '#1B4742' : '#C5EDE7'}` }}>
-                    <div style={{ fontSize: 11.5, color: darkMode ? '#68D3C6' : '#00796B', fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
-                      <ArrowDownLeft size={13} /> חייבים לי
+                  <div style={{ background: darkMode ? 'rgba(0,137,123,0.15)' : '#EBF8F6', padding: "8px 10px", borderRadius: 12, border: `1px solid ${darkMode ? '#1B4742' : '#C5EDE7'}` }}>
+                    <div style={{ fontSize: 10.5, color: darkMode ? '#68D3C6' : '#00796B', fontWeight: 600, display: "flex", alignItems: "center", gap: 3 }}>
+                      <ArrowDownLeft size={12} /> חייבים לי
                     </div>
-                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 17, color: darkMode ? '#68D3C6' : '#00796B', marginTop: 2 }}>
+                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#68D3C6' : '#00796B', marginTop: 2 }}>
                       {fmtMoney(totalTheyOweMe)}
+                    </div>
+                  </div>
+
+                  <div style={{ background: darkMode ? 'rgba(232,149,46,0.15)' : '#FFF8EB', padding: "8px 10px", borderRadius: 12, border: `1px solid ${darkMode ? '#66451B' : '#FCE2B6'}` }}>
+                    <div style={{ fontSize: 10.5, color: darkMode ? '#E8C567' : '#B87214', fontWeight: 600, display: "flex", alignItems: "center", gap: 3 }}>
+                      <Target size={12} /> קופות חיסכון
+                    </div>
+                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#E8952E", marginTop: 2 }}>
+                      {fmtMoney(totalSavings)}
                     </div>
                   </div>
                 </div>
@@ -910,6 +1053,14 @@
                 >
                   <Users size={15} />
                   <span>חובות והלוואות ({(debts || []).filter(d => !d.isPaid).length})</span>
+                </button>
+                <button
+                  className="st-chip"
+                  style={subView === "savings" ? { background: "#4C7A92", color: "#FFFFFF", borderColor: "#4C7A92" } : undefined}
+                  onClick={() => setSubView("savings")}
+                >
+                  <Target size={15} />
+                  <span>קופות חיסכון ({(savingsGoals || []).length})</span>
                 </button>
                 <button
                   className="st-chip"
@@ -1029,6 +1180,7 @@
                                   <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
                                     {isIOwe ? "אני חייב לו/לה" : "חייב/ת לי"} · {d.date ? dateLabel(d.date) : ""}
                                     {d.dueDate ? ` · יעד: ${d.dueDate}` : ""}
+                                    {d.phone ? ` · 📱 ${d.phone}` : ""}
                                   </div>
                                 </div>
                               </div>
@@ -1065,25 +1217,49 @@
                             )}
 
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, paddingTop: 8, borderTop: `1px solid ${darkMode ? '#333438' : '#F0ECE1'}` }}>
-                              <button
-                                onClick={() => toggleDebtPaid(d.id)}
-                                style={{
-                                  background: d.isPaid ? (darkMode ? "#333438" : "#E4E0D6") : (darkMode ? "#1B4742" : "#E6F6F4"),
-                                  color: d.isPaid ? (darkMode ? "#E4E5E9" : "#1E2430") : "#00897B",
-                                  border: "none",
-                                  borderRadius: 8,
-                                  padding: "5px 10px",
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  cursor: "pointer",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 5
-                                }}
-                              >
-                                <CheckCircle2 size={14} />
-                                {d.isPaid ? "פתח חוב מחדש" : "סמן כשולם"}
-                              </button>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <button
+                                  onClick={() => toggleDebtPaid(d.id)}
+                                  style={{
+                                    background: d.isPaid ? (darkMode ? "#333438" : "#E4E0D6") : (darkMode ? "#1B4742" : "#E6F6F4"),
+                                    color: d.isPaid ? (darkMode ? "#E4E5E9" : "#1E2430") : "#00897B",
+                                    border: "none",
+                                    borderRadius: 8,
+                                    padding: "6px 10px",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 5
+                                  }}
+                                >
+                                  <CheckCircle2 size={14} />
+                                  {d.isPaid ? "פתח חוב מחדש" : "סמן כשולם"}
+                                </button>
+
+                                {/* Feature 3: WhatsApp Share Button */}
+                                <button
+                                  onClick={() => shareDebtWhatsApp(d)}
+                                  style={{
+                                    background: darkMode ? "#183324" : "#E8F9EE",
+                                    color: "#25D366",
+                                    border: `1px solid ${darkMode ? '#245237' : '#C7F2D6'}`,
+                                    borderRadius: 8,
+                                    padding: "6px 10px",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 5
+                                  }}
+                                  title="שתף תזכורת בוואטסאפ"
+                                >
+                                  <WhatsAppIcon size={15} />
+                                  <span>וואטסאפ</span>
+                                </button>
+                              </div>
 
                               <div style={{ display: "flex", gap: 4 }}>
                                 <button className="st-del" onClick={() => openEditDebt(d)} title="ערוך חוב">
@@ -1102,7 +1278,217 @@
                 </div>
               )}
 
-              {/* TAB 2: ACCOUNTS */}
+              {/* TAB 2: SAVINGS GOALS (קופות חיסכון ויזואליות - Feature 4) */}
+              {subView === "savings" && (
+                <div className="st-view-animate" key="savings-tab">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                    <div>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                        קופות חיסכון ויעדים
+                      </div>
+                      <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                        מעקב יעדים אישיים, הפקדות וחיסכון עתידי
+                      </div>
+                    </div>
+                    <button 
+                      className="st-primary-btn" 
+                      style={{ width: "auto", padding: "8px 14px", fontSize: 13, background: "#E8952E" }}
+                      onClick={openAddSavingsGoal}
+                    >
+                      <Plus size={16} /> יעד חדש
+                    </button>
+                  </div>
+
+                  {savingsGoals.length === 0 ? (
+                    <div style={st.empty}>
+                      אין עדיין קופות חיסכון פעילות.<br />
+                      לחצו על "יעד חדש" כדי להגדיר מטרה כספית, חופשה, רכב או קרן ביטחון!
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      {savingsGoals.map(g => {
+                        const target = Number(g.targetAmount) || 1;
+                        const current = Number(g.currentAmount) || 0;
+                        const pct = Math.min(100, Math.round((current / target) * 100));
+                        const isCompleted = current >= target;
+                        const remaining = Math.max(0, target - current);
+                        const goalColor = g.color || "#E8952E";
+
+                        return (
+                          <div 
+                            key={g.id}
+                            style={{
+                              background: darkMode ? "#25262B" : "#FFFFFF",
+                              border: `2px solid ${isCompleted ? '#00897B' : (darkMode ? '#3A3B40' : '#EEE9DE')}`,
+                              borderRadius: 18,
+                              padding: "16px 18px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 12,
+                              boxShadow: "0 4px 16px rgba(0,0,0,0.03)",
+                              position: "relative",
+                              overflow: "hidden"
+                            }}
+                          >
+                            {isCompleted && (
+                              <div style={{
+                                position: "absolute",
+                                top: 0,
+                                left: 0,
+                                background: "#00897B",
+                                color: "#fff",
+                                fontSize: 11,
+                                fontWeight: 800,
+                                padding: "3px 12px",
+                                borderBottomRightRadius: 10
+                              }}>
+                                🎉 היעד הושלם!
+                              </div>
+                            )}
+
+                            {/* Goal Header */}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginTop: isCompleted ? 6 : 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                                <div style={{
+                                  width: 44,
+                                  height: 44,
+                                  borderRadius: 14,
+                                  background: `${goalColor}20`,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  fontSize: 22,
+                                  border: `1.5px solid ${goalColor}40`
+                                }}>
+                                  {g.icon || "🎯"}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: 800, fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                                    {g.name}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                                    {g.targetDate ? `מועד יעד: ${g.targetDate}` : "ללא הגבלת זמן"}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ textAlign: "left" }}>
+                                <span style={{
+                                  background: `${goalColor}18`,
+                                  color: goalColor,
+                                  padding: "4px 10px",
+                                  borderRadius: 20,
+                                  fontSize: 13,
+                                  fontWeight: 800,
+                                  fontFamily: "'Roboto Mono', monospace"
+                                }}>
+                                  {pct}%
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Progress bar */}
+                            <div>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 6 }}>
+                                <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                                  נצבר: <b style={{ fontFamily: "'Roboto Mono', monospace", color: darkMode ? '#E4E5E9' : '#1E2430' }}>{fmtMoney(current)}</b>
+                                </span>
+                                <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                                  יעד: <b style={{ fontFamily: "'Roboto Mono', monospace", color: goalColor }}>{fmtMoney(target)}</b>
+                                </span>
+                              </div>
+
+                              <div style={{
+                                height: 10,
+                                width: "100%",
+                                background: darkMode ? "#333438" : "#EBE7DD",
+                                borderRadius: 8,
+                                overflow: "hidden"
+                              }}>
+                                <div style={{
+                                  height: "100%",
+                                  width: `${pct}%`,
+                                  background: isCompleted ? "#00897B" : goalColor,
+                                  borderRadius: 8,
+                                  transition: "width 0.4s ease"
+                                }} />
+                              </div>
+
+                              {!isCompleted && (
+                                <div style={{ fontSize: 11.5, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 4, textAlign: "left" }}>
+                                  נשאר לחסוך: <b style={{ color: darkMode ? '#E4E5E9' : '#1E2430' }}>{fmtMoney(remaining)}</b>
+                                </div>
+                              )}
+                            </div>
+
+                            {g.notes && (
+                              <div style={{
+                                background: darkMode ? "#1F2024" : "#F9F8F5",
+                                padding: "6px 10px",
+                                borderRadius: 8,
+                                fontSize: 12,
+                                color: darkMode ? '#A5A9B2' : '#6B7280'
+                              }}>
+                                💡 {g.notes}
+                              </div>
+                            )}
+
+                            {/* Goal Action Buttons */}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: `1px solid ${darkMode ? '#333438' : '#F0ECE1'}` }}>
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <button
+                                  onClick={() => openDepositModal(g, "deposit")}
+                                  style={{
+                                    background: "#00897B",
+                                    color: "#FFFFFF",
+                                    border: "none",
+                                    borderRadius: 8,
+                                    padding: "6px 12px",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 4
+                                  }}
+                                >
+                                  <Plus size={14} /> הפקד
+                                </button>
+                                <button
+                                  onClick={() => openDepositModal(g, "withdraw")}
+                                  style={{
+                                    background: darkMode ? "#333438" : "#EBE7DD",
+                                    color: darkMode ? "#E4E5E9" : "#1E2430",
+                                    border: "none",
+                                    borderRadius: 8,
+                                    padding: "6px 10px",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  משוך
+                                </button>
+                              </div>
+
+                              <div style={{ display: "flex", gap: 4 }}>
+                                <button className="st-del" onClick={() => openEditSavingsGoal(g)} title="ערוך יעד">
+                                  <Edit3 size={16} />
+                                </button>
+                                <button className="st-del" onClick={() => deleteSavingsGoal(g.id)} title="מחק יעד">
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: ACCOUNTS */}
               {subView === "accounts" && (
                 <div className="st-view-animate" key="accounts-tab">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
@@ -1159,7 +1545,7 @@
                 </div>
               )}
 
-              {/* TAB 3: TRANSACTIONS */}
+              {/* TAB 4: TRANSACTIONS */}
               {subView === "transactions" && (
                 <div className="st-view-animate" key="transactions-tab">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
@@ -1256,7 +1642,7 @@
               </button>
             </div>
 
-            {/* MODAL: ADD / EDIT DEBT */}
+            {/* MODAL: ADD / EDIT DEBT (with Feature 3 Phone support) */}
             {debtModalOpen && (
               <>
                 <div className="st-sheet-backdrop" onClick={() => setDebtModalOpen(false)} />
@@ -1310,15 +1696,27 @@
                     </button>
                   </div>
 
-                  <div style={st.sheetField}>
-                    <label style={st.fieldLabel}>שם האדם / הגוף</label>
-                    <input 
-                      type="text" 
-                      className="st-input" 
-                      placeholder="לדוגמה: דני, אבא, שותף לדירה, מוסך..." 
-                      value={debtForm.person} 
-                      onChange={(e) => setDebtForm({ ...debtForm, person: e.target.value })} 
-                    />
+                  <div style={st.sheetRow2}>
+                    <div style={{ flex: 1.2 }}>
+                      <label style={st.fieldLabel}>שם האדם / הגוף</label>
+                      <input 
+                        type="text" 
+                        className="st-input" 
+                        placeholder="לדוגמה: דני, אבא, שותף..." 
+                        value={debtForm.person} 
+                        onChange={(e) => setDebtForm({ ...debtForm, person: e.target.value })} 
+                      />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={st.fieldLabel}>טלפון (לוואטסאפ)</label>
+                      <input 
+                        type="tel" 
+                        className="st-input" 
+                        placeholder="050-1234567" 
+                        value={debtForm.phone || ""} 
+                        onChange={(e) => setDebtForm({ ...debtForm, phone: e.target.value })} 
+                      />
+                    </div>
                   </div>
 
                   <div style={st.sheetRow2}>
@@ -1358,7 +1756,7 @@
                     <label style={st.fieldLabel}>📝 הערה / פירוט (חופשי)</label>
                     <textarea 
                       className="st-input" 
-                      placeholder="על מה החוב? (למשל: חלק בחשבון מסעדה, השתתפות במתנה, הלוואה לחופשה...)"
+                      placeholder="על מה החוב? (למשל: חלק בחשבון מסעדה, השתתפות במתנה, הלוואה...)"
                       rows="3"
                       value={debtForm.notes} 
                       onChange={(e) => setDebtForm({ ...debtForm, notes: e.target.value })}
@@ -1372,6 +1770,222 @@
                     onClick={saveDebt}
                   >
                     <Plus size={17} /> {debtForm.id ? "שמור שינויים" : "שמור חוב"}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MODAL: ADD / EDIT SAVINGS GOAL (Feature 4) */}
+            {savingsModalOpen && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setSavingsModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>{savingsForm.id ? "עריכת קופת חיסכון" : "הוספת יעד חיסכון חדש"}</div>
+                    <button className="st-icon-btn" onClick={() => setSavingsModalOpen(false)}><X size={17} /></button>
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>שם היעד / המטרה</label>
+                    <input 
+                      type="text" 
+                      className="st-input" 
+                      placeholder="לדוגמה: חופשה ביוון, קניית רכב, מחשב חדש..." 
+                      value={savingsForm.name} 
+                      onChange={(e) => setSavingsForm({ ...savingsForm, name: e.target.value })} 
+                    />
+                  </div>
+
+                  <div style={st.sheetRow2}>
+                    <div style={{ flex: 1 }}>
+                      <label style={st.fieldLabel}>סכום יעד מבוקש (₪)</label>
+                      <input 
+                        type="number" 
+                        min="1" 
+                        className="st-input" 
+                        placeholder="10000" 
+                        value={savingsForm.targetAmount} 
+                        onChange={(e) => setSavingsForm({ ...savingsForm, targetAmount: e.target.value })} 
+                      />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={st.fieldLabel}>סכום שכבר נחסך (₪)</label>
+                      <input 
+                        type="number" 
+                        min="0" 
+                        className="st-input" 
+                        value={savingsForm.currentAmount} 
+                        onChange={(e) => setSavingsForm({ ...savingsForm, currentAmount: e.target.value })} 
+                      />
+                    </div>
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>תאריך יעד רצוי (אופציונלי)</label>
+                    <input 
+                      type="date" 
+                      className="st-input" 
+                      value={savingsForm.targetDate || ""} 
+                      onChange={(e) => setSavingsForm({ ...savingsForm, targetDate: e.target.value })} 
+                    />
+                  </div>
+
+                  {/* Icon selector */}
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>בחר אייקון ליעד</label>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {GOAL_ICONS.map(ic => (
+                        <button
+                          key={ic}
+                          type="button"
+                          onClick={() => setSavingsForm({ ...savingsForm, icon: ic })}
+                          style={{
+                            width: 38,
+                            height: 38,
+                            borderRadius: 10,
+                            border: `2px solid ${savingsForm.icon === ic ? '#E8952E' : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                            background: savingsForm.icon === ic ? (darkMode ? '#3D3220' : '#FFF6E4') : 'transparent',
+                            fontSize: 18,
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center"
+                          }}
+                        >
+                          {ic}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Color selector */}
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>צבע נושא</label>
+                    <div style={{ display: "flex", gap: 10 }}>
+                      {GOAL_COLORS.map(col => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => setSavingsForm({ ...savingsForm, color: col })}
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: "50%",
+                            background: col,
+                            border: savingsForm.color === col ? "3px solid #fff" : "none",
+                            boxShadow: savingsForm.color === col ? "0 0 0 2px #E8952E" : "none",
+                            cursor: "pointer"
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>הערות נוספות</label>
+                    <input 
+                      type="text" 
+                      className="st-input" 
+                      placeholder="לדוגמה: מפקיד 500 ₪ בכל חודש..." 
+                      value={savingsForm.notes || ""} 
+                      onChange={(e) => setSavingsForm({ ...savingsForm, notes: e.target.value })} 
+                    />
+                  </div>
+
+                  <button className="st-primary-btn" style={{ background: "#E8952E" }} onClick={saveSavingsGoal}>
+                    <Plus size={17} /> {savingsForm.id ? "שמור שינויים" : "צור קופת חיסכון"}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MODAL: DEPOSIT / WITHDRAW FROM SAVINGS GOAL (Feature 4) */}
+            {depositModalOpen && activeGoalForDeposit && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setDepositModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>
+                      {activeGoalForDeposit.icon} {activeGoalForDeposit.name}
+                    </div>
+                    <button className="st-icon-btn" onClick={() => setDepositModalOpen(false)}><X size={17} /></button>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
+                    <button
+                      type="button"
+                      onClick={() => setDepositType("deposit")}
+                      style={{
+                        padding: "10px",
+                        borderRadius: 10,
+                        border: `2px solid ${depositType === "deposit" ? "#00897B" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        background: depositType === "deposit" ? (darkMode ? "#1B4742" : "#EBF8F6") : "transparent",
+                        color: depositType === "deposit" ? "#00897B" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: "pointer"
+                      }}
+                    >
+                      ➕ הפקדה לקופה
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDepositType("withdraw")}
+                      style={{
+                        padding: "10px",
+                        borderRadius: 10,
+                        border: `2px solid ${depositType === "withdraw" ? "#D9534F" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        background: depositType === "withdraw" ? (darkMode ? "#4A2A2A" : "#FFF0F0") : "transparent",
+                        color: depositType === "withdraw" ? "#D9534F" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: "pointer"
+                      }}
+                    >
+                      ➖ משיכה מהקופה
+                    </button>
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>סכום {depositType === "deposit" ? "ההפקדה" : "המשיכה"} (₪)</label>
+                    <input 
+                      type="number" 
+                      min="1"
+                      className="st-input" 
+                      placeholder="0"
+                      autoFocus
+                      value={depositAmount} 
+                      onChange={(e) => setDepositAmount(e.target.value)} 
+                    />
+                  </div>
+
+                  <div style={{
+                    background: darkMode ? "#1F2024" : "#F9F8F5",
+                    padding: "12px",
+                    borderRadius: 12,
+                    marginBottom: 16,
+                    fontSize: 13
+                  }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                      <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>יתרה נוכחית:</span>
+                      <b>{fmtMoney(activeGoalForDeposit.currentAmount)}</b>
+                    </div>
+                    {depositAmount && Number(depositAmount) > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", color: depositType === "deposit" ? "#00897B" : "#D9534F", fontWeight: 700 }}>
+                        <span>יתרה צפויה לאחר הפעולה:</span>
+                        <span>{fmtMoney(depositType === "deposit" ? (Number(activeGoalForDeposit.currentAmount) + Number(depositAmount)) : Math.max(0, Number(activeGoalForDeposit.currentAmount) - Number(depositAmount)))}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <button 
+                    className="st-primary-btn" 
+                    style={{ background: depositType === "deposit" ? "#00897B" : "#D9534F" }} 
+                    onClick={submitDepositWithdraw}
+                  >
+                    אישור {depositType === "deposit" ? "הפקדה" : "משיכה"}
                   </button>
                 </div>
               </>
@@ -1408,8 +2022,9 @@
                         onChange={(e) => setAccountForm({ ...accountForm, type: e.target.value })}
                       >
                         <option value="bank">חשבון בנק</option>
-                        <option value="voucher">שובר</option>
                         <option value="cash">מזומן</option>
+                        <option value="savings">חיסכון / פיקדון</option>
+                        <option value="investment">השקעות</option>
                       </select>
                     </div>
                     <div style={{ flex: 1 }}>
@@ -1468,7 +2083,7 @@
                       <label style={st.fieldLabel}>סכום (₪)</label>
                       <input 
                         type="number" 
-                        min="0"
+                        min="0" 
                         className="st-input" 
                         value={txForm.amount} 
                         onChange={(e) => setTxForm({ ...txForm, amount: e.target.value })} 
@@ -2594,6 +3209,7 @@
       const [shifts, setShifts] = useState([]);
       const [debts, setDebts] = useState([]);
       const [accounts, setAccounts] = useState([]);
+      const [savingsGoals, setSavingsGoals] = useState([]);
       const [loaded, setLoaded] = useState(false);
 
       useEffect(() => {
@@ -2617,6 +3233,10 @@
           try {
             const aRes = await windowStorage.get(ACCOUNTS_KEY);
             if (aRes && aRes.value) setAccounts(JSON.parse(aRes.value));
+          } catch(e) {}
+          try {
+            const sgRes = await windowStorage.get(SAVINGS_GOALS_KEY);
+            if (sgRes && sgRes.value) setSavingsGoals(JSON.parse(sgRes.value));
           } catch(e) {}
           setLoaded(true);
         })();
@@ -2782,6 +3402,7 @@
               shifts={shifts}
               debts={debts}
               accounts={accounts}
+              savingsGoals={savingsGoals}
             />
           )}
 
