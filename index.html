@@ -580,7 +580,7 @@
     // ==========================================
     // LANDING PAGE (דף נחיתה ראשי)
     // ==========================================
-    function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [], accounts = [], savingsGoals = [] }) {
+    function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [], accounts = [], savingsGoals = [], liveShift, setLiveShift }) {
       const monthShifts = useMemo(() => {
         const currentYM = `${new Date().getFullYear()}-${pad(new Date().getMonth() + 1)}`;
         return (shifts || []).filter(s => s && s.date && String(s.date).startsWith(currentYM));
@@ -966,7 +966,7 @@
         
         const newDebts = names.map(name => ({
           id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-          type: "i_owe", // i.e. They owe me. Wait. If it's "חייבים לי" it's type "i_owe" in this app? Let's check the schema. Ah, the label says "i_owe" for "אני חייב/ת להם". Let's use "they_owe_me" for "חייבים לי".
+          type: "they_owe_me",
           person: name,
           amount: eachPays,
           date: todayISO(),
@@ -2114,7 +2114,6 @@
                   )}
 
                   <button className="st-primary-btn" style={{ background: "#E8952E" }} onClick={() => {
-                    // Update the logic to create "they_owe_me" debts.
                     if (!splitBillForm.amount || !splitBillForm.names.trim()) return;
                     const total = Number(splitBillForm.amount);
                     const peopleCount = Number(splitBillForm.peopleCount);
@@ -2976,10 +2975,6 @@
             if (res && res.value) setTaxPercent(Number(res.value));
           } catch (e) {}
           try {
-            const res = await windowStorage.get(LIVE_SHIFT_KEY);
-            if (res && res.value) setLiveShift(JSON.parse(res.value));
-          } catch (e) {}
-          try {
             const res = await windowStorage.get(CONFETTI_SHOWN_KEY);
             if (res && res.value) setConfettiShown(JSON.parse(res.value));
           } catch (e) {}
@@ -3002,12 +2997,6 @@
       useEffect(() => { if (loaded) windowStorage.set(JOBS_KEY, JSON.stringify(jobs)).catch(() => {}); }, [jobs, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(GOAL_KEY, String(monthlyGoal)).catch(() => {}); }, [monthlyGoal, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(TAX_KEY, String(taxPercent)).catch(() => {}); }, [taxPercent, loaded]);
-      useEffect(() => {
-        if (loaded) {
-          if (liveShift) windowStorage.set(LIVE_SHIFT_KEY, JSON.stringify(liveShift)).catch(() => {});
-          else windowStorage.remove(LIVE_SHIFT_KEY).catch(() => {});
-        }
-      }, [liveShift, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(CONFETTI_SHOWN_KEY, JSON.stringify(confettiShown)).catch(() => {}); }, [confettiShown, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(FAVORITES_KEY, JSON.stringify(favorites)).catch(() => {}); }, [favorites, loaded]);
       useEffect(() => { if (loaded) windowStorage.set(REMINDERS_KEY, JSON.stringify(reminders)).catch(() => {}); }, [reminders, loaded]);
@@ -4410,6 +4399,11 @@
               0% { box-shadow: 0 0 0 0 rgba(217,83,79, 0.7); }
               70% { box-shadow: 0 0 0 15px rgba(217,83,79, 0); }
               100% { box-shadow: 0 0 0 0 rgba(217,83,79, 0); }
+            }
+            @keyframes pulse {
+              0% { box-shadow: 0 0 0 0 rgba(232,149,46, 0.7); }
+              70% { box-shadow: 0 0 0 15px rgba(232,149,46, 0); }
+              100% { box-shadow: 0 0 0 0 rgba(232,149,46, 0); }
             }
             .st-primary-btn {
               background: #E8952E; color: #FFFFFF; border: none; border-radius: 12px; padding: 14px 16px;
