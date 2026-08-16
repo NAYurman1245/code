@@ -2,9 +2,14 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>מרכז פיננסי אישי | ניהול משכורות וכספים</title>
   <link rel="icon" type="image/png" href="logo.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#E8952E">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -510,6 +515,68 @@
       );
     }
 
+    function LiveTimerWidget({ liveShift, darkMode, stopLiveShift, navigateToSalaries }) {
+      const [liveElapsed, setLiveElapsed] = useState(0);
+
+      useEffect(() => {
+        if (!liveShift) return;
+        const calc = () => setLiveElapsed(Math.floor((Date.now() - liveShift.startTime) / 1000));
+        calc();
+        const intv = setInterval(calc, 1000);
+        return () => clearInterval(intv);
+      }, [liveShift]);
+
+      if (!liveShift) return null;
+
+      const earned = (liveElapsed / 3600) * liveShift.rate;
+      const hours = Math.floor(liveElapsed / 3600);
+      const mins = Math.floor((liveElapsed % 3600) / 60);
+      const secs = liveElapsed % 60;
+      const timeStr = `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+
+      return (
+        <div style={{
+          background: darkMode ? "linear-gradient(135deg, #2D1A10 0%, #3D2214 100%)" : "linear-gradient(135deg, #FFF1E0 0%, #FDE0C3 100%)",
+          border: `1.5px solid ${darkMode ? '#703B1F' : '#F0CCA0'}`,
+          borderRadius: 20,
+          padding: "16px 20px",
+          marginBottom: 24,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          boxShadow: darkMode ? "0 4px 12px rgba(0,0,0,0.3)" : "0 4px 12px rgba(232,149,46,0.15)",
+          cursor: navigateToSalaries ? "pointer" : "default"
+        }}
+        onClick={() => navigateToSalaries && navigateToSalaries("salaries")}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{
+              width: 44, height: 44, borderRadius: "50%", background: "#E8952E",
+              display: "flex", alignItems: "center", justifyContent: "center", color: "#FFF",
+              boxShadow: "0 0 15px rgba(232,149,46,0.5)",
+              animation: "pulse 2s infinite"
+            }}>
+              <Clock size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: 13, color: darkMode ? '#F2CE8A' : '#945814', fontWeight: 600, marginBottom: 2 }}>
+                🟢 משמרת פעילה
+              </div>
+              <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 20, fontWeight: 800, color: darkMode ? '#FFF' : '#1E2430' }}>
+                {timeStr}
+              </div>
+            </div>
+          </div>
+          <div style={{ textAlign: "left" }}>
+            <div style={{ fontSize: 12, color: darkMode ? '#F2CE8A' : '#945814', marginBottom: 2 }}>רווח נצבר</div>
+            <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 22, fontWeight: 900, color: "#E8952E" }}>
+              ₪{earned.toFixed(2)}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     // ==========================================
     // LANDING PAGE (דף נחיתה ראשי)
     // ==========================================
@@ -557,6 +624,8 @@
                 {darkMode ? <Sun size={18} /> : <Moon size={18} />}
               </button>
             </div>
+
+            <LiveTimerWidget liveShift={liveShift} darkMode={darkMode} navigateToSalaries={onNavigate} />
 
             {/* Quick Hero Banner */}
             <div style={{
@@ -732,6 +801,8 @@
       // Modals
       const [debtModalOpen, setDebtModalOpen] = useState(false);
       const [debtForm, setDebtForm] = useState(emptyDebtForm());
+      const [splitBillModalOpen, setSplitBillModalOpen] = useState(false);
+      const [splitBillForm, setSplitBillForm] = useState({ amount: "", peopleCount: "2", names: "", reason: "" });
       
       const [accountModalOpen, setAccountModalOpen] = useState(false);
       const [accountForm, setAccountForm] = useState(emptyAccountForm());
@@ -884,6 +955,30 @@
         setDebtModalOpen(false);
       }
 
+      function submitSplitBill() {
+        if (!splitBillForm.amount || !splitBillForm.names.trim()) return;
+        const total = Number(splitBillForm.amount);
+        const peopleCount = Number(splitBillForm.peopleCount);
+        if (total <= 0 || peopleCount <= 1) return;
+        
+        const eachPays = total / peopleCount;
+        const names = splitBillForm.names.split(',').map(n => n.trim()).filter(Boolean);
+        
+        const newDebts = names.map(name => ({
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          type: "i_owe", // i.e. They owe me. Wait. If it's "חייבים לי" it's type "i_owe" in this app? Let's check the schema. Ah, the label says "i_owe" for "אני חייב/ת להם". Let's use "they_owe_me" for "חייבים לי".
+          person: name,
+          amount: eachPays,
+          date: todayISO(),
+          notes: splitBillForm.reason || "פיצול חשבון",
+          isPaid: false
+        }));
+
+        setDebts(prev => [...newDebts, ...prev]);
+        setSplitBillModalOpen(false);
+        setSplitBillForm({ amount: "", peopleCount: "2", names: "", reason: "" });
+      }
+
       function toggleDebtPaid(id) {
         setDebts(prev => prev.map(d => {
           if (d.id === id) {
@@ -906,9 +1001,9 @@
         const isIOwe = d.type === "i_owe";
         let msg = "";
         if (isIOwe) {
-          msg = `היי ${d.person}, מה שלומך? רציתי להזכיר לעצמי ולעדכן אותך לגבי הסכום שאני חייב/ת לך: ${fmtMoney(d.amount)}${d.notes ? ` (על: ${d.notes})` : ""}${d.dueDate ? ` - מועד פירעון מתוכנן: ${d.dueDate}` : ""}. אסדיר זאת בהקדם!`;
+          msg = `היי ${d.person} 👋 רציתי לעדכן שאני זוכר לגבי ה-${fmtMoney(d.amount)} שאני חייב לך${d.notes ? ` על ${d.notes}` : ""}. אני אעביר לך בהקדם בביט/פייבוקס!`;
         } else {
-          msg = `היי ${d.person}, מה שלומך? תזכורת ידידותית לגבי החוב בסך ${fmtMoney(d.amount)}${d.notes ? ` (על: ${d.notes})` : ""}${d.dueDate ? ` - מועד מבוקש: ${d.dueDate}` : ""}. תודה רבה!`;
+          msg = `היי ${d.person} 👋 תזכורת קטנה לגבי ה-${fmtMoney(d.amount)}${d.notes ? ` על ${d.notes}` : ""} כשיוצא לך להעביר בביט/פייבוקס 🙏`;
         }
         
         let cleanPhone = (d.phone || "").replace(/[^0-9]/g, "");
@@ -1311,13 +1406,22 @@
                     <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
                       חובות לאנשים והלוואות
                     </div>
-                    <button 
-                      className="st-primary-btn" 
-                      style={{ width: "auto", padding: "8px 14px", fontSize: 13, background: "#4C7A92" }}
-                      onClick={() => openAddDebt("i_owe")}
-                    >
-                      <Plus size={16} /> הוסף חוב
-                    </button>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button 
+                        className="st-primary-btn" 
+                        style={{ width: "auto", padding: "8px 10px", fontSize: 13, background: darkMode ? "#2D1A10" : "#FDF0D5", color: "#E8952E", border: "1px solid #E8952E" }}
+                        onClick={() => setSplitBillModalOpen(true)}
+                      >
+                        <Scissors size={16} /> פיצול חשבון
+                      </button>
+                      <button 
+                        className="st-primary-btn" 
+                        style={{ width: "auto", padding: "8px 10px", fontSize: 13, background: "#4C7A92" }}
+                        onClick={() => openAddDebt("i_owe")}
+                      >
+                        <Plus size={16} /> הוסף חוב
+                      </button>
+                    </div>
                   </div>
 
                   {/* Filter Chips */}
@@ -1969,6 +2073,75 @@
                 <span>תפריט ראשי</span>
               </button>
             </div>
+
+            {/* MODAL: SPLIT BILL */}
+            {splitBillModalOpen && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setSplitBillModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>✂️ פיצול חשבון מול חברים</div>
+                    <button className="st-icon-btn" onClick={() => setSplitBillModalOpen(false)}><X size={17} /></button>
+                  </div>
+                  
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>סכום כולל ששילמת (₪)</label>
+                    <input type="number" className="st-input" placeholder="למשל 180" value={splitBillForm.amount} onChange={(e) => setSplitBillForm({ ...splitBillForm, amount: e.target.value })} />
+                  </div>
+                  
+                  <div style={st.sheetRow2}>
+                    <div style={{ flex: 1 }}>
+                      <label style={st.fieldLabel}>מספר אנשים (כולל אותך)</label>
+                      <input type="number" min="2" className="st-input" value={splitBillForm.peopleCount} onChange={(e) => setSplitBillForm({ ...splitBillForm, peopleCount: e.target.value })} />
+                    </div>
+                  </div>
+                  
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>שמות החברים (מופרדים בפסיק)</label>
+                    <input type="text" className="st-input" placeholder="למשל: יואב, איתי, דניאל" value={splitBillForm.names} onChange={(e) => setSplitBillForm({ ...splitBillForm, names: e.target.value })} />
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>על מה שילמתם?</label>
+                    <input type="text" className="st-input" placeholder="פיצה בשישי, מונית..." value={splitBillForm.reason} onChange={(e) => setSplitBillForm({ ...splitBillForm, reason: e.target.value })} />
+                  </div>
+
+                  {Number(splitBillForm.amount) > 0 && Number(splitBillForm.peopleCount) > 1 && (
+                    <div style={{ padding: "10px 14px", background: darkMode ? "#3A2B14" : "#FDECC8", borderRadius: 12, marginBottom: 16, fontSize: 13, color: darkMode ? "#F2CE8A" : "#945814" }}>
+                      💡 כל אחד מהחברים יחויב ב- <b>₪{(Number(splitBillForm.amount) / Number(splitBillForm.peopleCount)).toFixed(2)}</b>.
+                    </div>
+                  )}
+
+                  <button className="st-primary-btn" style={{ background: "#E8952E" }} onClick={() => {
+                    // Update the logic to create "they_owe_me" debts.
+                    if (!splitBillForm.amount || !splitBillForm.names.trim()) return;
+                    const total = Number(splitBillForm.amount);
+                    const peopleCount = Number(splitBillForm.peopleCount);
+                    if (total <= 0 || peopleCount <= 1) return;
+                    
+                    const eachPays = total / peopleCount;
+                    const names = splitBillForm.names.split(',').map(n => n.trim()).filter(Boolean);
+                    
+                    const newDebts = names.map(name => ({
+                      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                      type: "they_owe_me",
+                      person: name,
+                      amount: eachPays,
+                      date: todayISO(),
+                      notes: splitBillForm.reason || "פיצול חשבון",
+                      isPaid: false
+                    }));
+            
+                    setDebts(prev => [...newDebts, ...prev]);
+                    setSplitBillModalOpen(false);
+                    setSplitBillForm({ amount: "", peopleCount: "2", names: "", reason: "" });
+                  }}>
+                    <Check size={18} /> פצל חשבון וצור חובות
+                  </button>
+                </div>
+              </>
+            )}
 
             {/* MODAL: ADD / EDIT DEBT (with Feature 3 Phone support) */}
             {debtModalOpen && (
@@ -2736,7 +2909,7 @@
     // ==========================================
     // SHIFT & SALARY TRACKER (ניהול משכורות)
     // ==========================================
-    function ShiftTracker({ onBackToHome, darkMode, setDarkMode }) {
+    function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEvents, liveShift, setLiveShift }) {
       const [shifts, setShifts] = useState([]);
       const [jobs, setJobs] = useState([]);
       const [monthlyGoal, setMonthlyGoal] = useState(0);
@@ -2755,7 +2928,8 @@
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
       });
       const [form, setForm] = useState(emptyForm(null));
-      const [liveShift, setLiveShift] = useState(null);
+      const [eventForm, setEventForm] = useState({ date: todayISO(), title: "", type: "exam" });
+      const [eventSheetOpen, setEventSheetOpen] = useState(false);
       const [liveElapsed, setLiveElapsed] = useState(0);
       const [showConfetti, setShowConfetti] = useState(false);
       const [confettiShown, setConfettiShown] = useState([]);
@@ -2883,6 +3057,28 @@
 
       function saveShift() {
         if (!form.date || !form.start || !form.end) return;
+
+        // בדוק התנגשות עם מבחנים או בגרויות
+        const shiftDate = new Date(form.date);
+        shiftDate.setHours(0, 0, 0, 0);
+        
+        const hasCollision = events.some(e => {
+          if (e.type !== "exam" && e.type !== "bagrut") return false;
+          const eventDate = new Date(e.date);
+          eventDate.setHours(0, 0, 0, 0);
+          
+          const diffTime = eventDate - shiftDate;
+          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          
+          // אם המשמרת ביום המבחן או יום אחד לפני המבחן
+          return diffDays === 0 || diffDays === 1;
+        });
+
+        if (hasCollision) {
+          const ok = window.confirm("⚠️ שים לב: שיבצת משמרת ביום של מבחן/בגרות או יום לפניו! האם אתה בטוח שברצונך לשמור את המשמרת?");
+          if (!ok) return;
+        }
+
         const mins = shiftMinutes(form.start, form.end, form.breakMin);
         const travelValue = Math.min(Number(form.travel) || 0, 22.6);
         const payload = {
@@ -2898,6 +3094,18 @@
         }
         setSheetOpen(false);
         setEditingId(null);
+      }
+
+      function saveEvent() {
+        if (!eventForm.date || !eventForm.title) return;
+        const newEvent = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          date: eventForm.date,
+          title: eventForm.title,
+          type: eventForm.type
+        };
+        setEvents(e => [...e, newEvent]);
+        setEventSheetOpen(false);
       }
 
       function duplicateShift(s) {
@@ -3345,17 +3553,7 @@
               </button>
             </div>
 
-            {liveShift && (
-              <div style={{ background: "#00897B", color: "white", padding: "10px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 14 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#4ade80", animation: "st-livepulse 1.5s infinite" }} />
-                  משמרת פעילה · {jobName(liveShift.jobId)}
-                </div>
-                <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 16, fontWeight: 700 }}>
-                  {fmtElapsed(liveElapsed)}
-                </div>
-              </div>
-            )}
+            <LiveTimerWidget liveShift={liveShift} darkMode={darkMode} />
 
             <div style={st.body}>
               {transferToast && (
@@ -3560,23 +3758,37 @@
                       {monthGrid.map((iso, i) => {
                         if (!iso) return <div key={i} />;
                         const info = dayMap[iso];
+                        const dayEvents = events.filter(e => e.date === iso);
+                        const hasEvent = dayEvents.length > 0;
+                        const isExam = dayEvents.some(e => e.type === "exam" || e.type === "bagrut");
+                        
                         const isSelected = selectedDay === iso;
                         const dayNum = Number(iso.split("-")[2]);
-                        const bgInfo = darkMode ? "#3A2B14" : "#FDECC8";
-                        const textColor = info ? (darkMode ? "#E8952E" : "#5C4319") : (darkMode ? "#6B7280" : "#B8BCC4");
+                        
+                        let bgInfo = "transparent";
+                        if (isExam) bgInfo = darkMode ? "rgba(176, 87, 125, 0.2)" : "rgba(176, 87, 125, 0.15)";
+                        else if (info) bgInfo = darkMode ? "#3A2B14" : "#FDECC8";
+                        
+                        let textColor = darkMode ? "#6B7280" : "#B8BCC4";
+                        if (isExam) textColor = darkMode ? "#E29BB8" : "#9A3B63";
+                        else if (info) textColor = darkMode ? "#E8952E" : "#5C4319";
+
                         return (
                           <div
                             key={iso}
                             className="st-day-cell"
-                            onClick={() => info && setSelectedDay(isSelected ? null : iso)}
+                            onClick={() => (info || hasEvent) && setSelectedDay(isSelected ? null : iso)}
                             style={{
-                              background: info ? bgInfo : "transparent",
-                              borderColor: isSelected ? "#E8952E" : "transparent",
-                              cursor: info ? "pointer" : "default",
+                              background: bgInfo,
+                              borderColor: isSelected ? (isExam ? "#B0577D" : "#E8952E") : "transparent",
+                              cursor: (info || hasEvent) ? "pointer" : "default",
                             }}
                           >
-                            <span style={{ fontSize: 13, fontWeight: info ? 700 : 500, color: textColor }}>{dayNum}</span>
-                            {info && <span style={st.calendarDot} />}
+                            <span style={{ fontSize: 13, fontWeight: (info || hasEvent) ? 700 : 500, color: textColor }}>{dayNum}</span>
+                            <div style={{ display: "flex", gap: 2, marginTop: 2 }}>
+                              {info && <span style={st.calendarDot} />}
+                              {hasEvent && <span style={{ ...st.calendarDot, background: "#B0577D" }} />}
+                            </div>
                           </div>
                         );
                       })}
@@ -3584,7 +3796,30 @@
 
                     {selectedDay ? (
                       <div style={{ marginTop: 18 }}>
-                        <div style={st.calendarDetailTitle}>{dateLabel(selectedDay)}</div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                          <div style={st.calendarDetailTitle}>{dateLabel(selectedDay)}</div>
+                          <button onClick={() => { setEventForm({ date: selectedDay, title: "", type: "exam" }); setEventSheetOpen(true); }} style={{ background: "transparent", border: "none", color: "#B0577D", fontSize: 13, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
+                            <Plus size={14} /> הוסף אירוע
+                          </button>
+                        </div>
+                        
+                        {events.filter(e => e.date === selectedDay).map((e, idx) => (
+                          <div key={e.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
+                            <SwipeableRow onDelete={() => setEvents(ev => ev.filter(x => x.id !== e.id))} dark={darkMode}>
+                              <div className="st-row" style={{ background: darkMode ? "rgba(176, 87, 125, 0.15)" : "rgba(176, 87, 125, 0.08)", borderColor: darkMode ? "#4A2E3D" : "#E2C3CF" }}>
+                                <div style={{ flex: 1 }}>
+                                  <div style={{ fontWeight: 600, color: darkMode ? "#E29BB8" : "#9A3B63", fontSize: 14 }}>
+                                    {e.type === "exam" ? "📝 מבחן" : e.type === "bagrut" ? "🎓 בגרות" : "🏖️ חופש"}: {e.title}
+                                  </div>
+                                </div>
+                                <button className="st-del" onClick={(ev) => { ev.stopPropagation(); setEvents(arr => arr.filter(x => x.id !== e.id)); }} title="מחק אירוע">
+                                  <Trash2 size={17} color="#B0577D" />
+                                </button>
+                              </div>
+                            </SwipeableRow>
+                          </div>
+                        ))}
+
                         {selectedDayShifts.map((s, idx) => (
                           <div key={s.id} className="st-stagger-item" style={{ animationDelay: `${idx * 0.03}s` }}>
                             <SwipeableRow onDelete={() => removeShift(s.id)} dark={darkMode}>
@@ -3923,6 +4158,43 @@
               </>
             )}
 
+            {/* Modal: Add/Edit Event */}
+            {eventSheetOpen && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setEventSheetOpen(false)} />
+                <div className="st-sheet">
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>📅 אירוע חדש</div>
+                    <button className="st-icon-btn" onClick={() => setEventSheetOpen(false)}><X size={17} /></button>
+                  </div>
+                  
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>תאריך האירוע</label>
+                    <input type="date" className="st-input" value={eventForm.date} onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })} />
+                  </div>
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>כותרת / שם האירוע</label>
+                    <input type="text" className="st-input" placeholder="למשל: בגרות במתמטיקה" value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} />
+                  </div>
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>סוג אירוע</label>
+                    <select className="st-input" value={eventForm.type} onChange={(e) => setEventForm({ ...eventForm, type: e.target.value })}>
+                      <option value="exam">📝 מבחן / מתכונת</option>
+                      <option value="bagrut">🎓 בגרות</option>
+                      <option value="holiday">🏖️ חופשה מביה"ס</option>
+                    </select>
+                  </div>
+                  <div style={{ fontSize: 11, color: darkMode ? "#C4A254" : "#8A6D3B", marginBottom: 12 }}>
+                    💡 המערכת תתריע אם תנסה לשבץ משמרת ביום של מבחן/בגרות או ביום שלפניו.
+                  </div>
+                  <button className="st-primary-btn" onClick={saveEvent}>
+                    <Check size={18} /> שמור אירוע
+                  </button>
+                </div>
+              </>
+            )}
+
             {/* Modal: Transfer Salary */}
             {transferModalOpen && (
               <>
@@ -4037,6 +4309,8 @@
       const [debts, setDebts] = useState([]);
       const [accounts, setAccounts] = useState([]);
       const [savingsGoals, setSavingsGoals] = useState([]);
+      const [events, setEvents] = useState([]);
+      const [liveShift, setLiveShift] = useState(null);
       const [loaded, setLoaded] = useState(false);
 
       useEffect(() => {
@@ -4065,9 +4339,27 @@
             const sgRes = await windowStorage.get(SAVINGS_GOALS_KEY);
             if (sgRes && sgRes.value) setSavingsGoals(JSON.parse(sgRes.value));
           } catch(e) {}
+          try {
+            const evRes = await windowStorage.get("pfh_events");
+            if (evRes && evRes.value) setEvents(JSON.parse(evRes.value));
+          } catch(e) {}
+          try {
+            const lsRes = await windowStorage.get("pfh_liveshift");
+            if (lsRes && lsRes.value) setLiveShift(JSON.parse(lsRes.value));
+          } catch(e) {}
           setLoaded(true);
         })();
       }, []);
+
+      useEffect(() => {
+        if (loaded) windowStorage.set("pfh_events", JSON.stringify(events)).catch(()=>{});
+      }, [events, loaded]);
+      useEffect(() => {
+        if (loaded) {
+          if (liveShift) windowStorage.set("pfh_liveshift", JSON.stringify(liveShift)).catch(()=>{});
+          else windowStorage.remove("pfh_liveshift").catch(()=>{});
+        }
+      }, [liveShift, loaded]);
 
       useEffect(() => {
         if (loaded) {
@@ -4230,6 +4522,8 @@
               debts={debts}
               accounts={accounts}
               savingsGoals={savingsGoals}
+              liveShift={liveShift}
+              setLiveShift={setLiveShift}
             />
           )}
 
@@ -4238,6 +4532,10 @@
               onBackToHome={(page) => setCurrentPage(page || "landing")} 
               darkMode={darkMode} 
               setDarkMode={setDarkMode}
+              events={events}
+              setEvents={setEvents}
+              liveShift={liveShift}
+              setLiveShift={setLiveShift}
             />
           )}
 
