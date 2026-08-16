@@ -198,12 +198,32 @@
     }
 
     function fmtMoney(n) {
-      return "₪" + Math.round(n || 0).toLocaleString("he-IL");
+      const value = Number(n || 0);
+      return "₪" + value.toLocaleString("he-IL", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
     }
 
     function todayISO() {
       const d = new Date();
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function resolveDebtAmountInput(rawValue, currentAmount = 0) {
+      if (rawValue === undefined || rawValue === null || rawValue === "") return 0;
+      const value = String(rawValue).trim();
+      if (!value) return 0;
+
+      const signed = value.match(/^([+-])\s*(\d+(?:\.\d+)?)$/);
+      if (signed) {
+        const delta = Number(signed[2]) || 0;
+        const total = Number(currentAmount) || 0;
+        return Math.max(0, total + (signed[1] === "+" ? delta : -delta));
+      }
+
+      const numeric = Number(value.replace(/\s+/g, ""));
+      return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
     }
 
     function dateLabel(iso) {
@@ -296,6 +316,7 @@
       person: "",
       phone: "",
       amount: "",
+      amountMode: "absolute", // 'absolute' | 'relative'
       type: "i_owe", // 'i_owe' | 'they_owe_me'
       notes: "",
       date: todayISO(),
@@ -933,17 +954,24 @@
       }
 
       function openEditDebt(d) {
-        setDebtForm({ ...d, phone: d.phone || "" });
+        setDebtForm({ ...d, phone: d.phone || "", amountMode: "relative" });
         setDebtModalOpen(true);
       }
 
       function saveDebt() {
         if (!debtForm.person.trim() || !debtForm.amount) return;
+
+        const existingDebt = debtForm.id ? (debts.find(d => d.id === debtForm.id) || null) : null;
+        const startingAmount = existingDebt ? (Number(existingDebt.amount) || 0) : 0;
+        const shouldUseRelativeMode = (debtForm.amountMode === "relative") || Boolean(debtForm.id);
+        const finalAmount = shouldUseRelativeMode ? resolveDebtAmountInput(debtForm.amount, startingAmount) : (Number(debtForm.amount) || 0);
+
         const payload = {
           ...debtForm,
           person: debtForm.person.trim(),
           phone: (debtForm.phone || "").trim(),
-          amount: Number(debtForm.amount) || 0,
+          amountMode: shouldUseRelativeMode ? "relative" : "absolute",
+          amount: finalAmount,
           date: debtForm.date || todayISO()
         };
 
@@ -2223,13 +2251,54 @@
                     <div style={{ flex: 1 }}>
                       <label style={st.fieldLabel}>סכום (₪)</label>
                       <input 
-                        type="number" 
-                        min="0" 
+                        type="text" 
+                        inputMode="decimal" 
                         className="st-input" 
-                        placeholder="0" 
+                        placeholder={debtForm.id ? "למשל +50 או -100" : "0"} 
                         value={debtForm.amount} 
                         onChange={(e) => setDebtForm({ ...debtForm, amount: e.target.value })} 
                       />
+                      <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={() => setDebtForm({ ...debtForm, amountMode: "relative" })}
+                          style={{
+                            border: "1px solid",
+                            borderColor: debtForm.amountMode === "relative" ? "#4C7A92" : (darkMode ? '#3A3B40' : '#D7D1C5'),
+                            background: debtForm.amountMode === "relative" ? (darkMode ? '#1E2F39' : '#EAF4F8') : 'transparent',
+                            color: darkMode ? '#E4E5E9' : '#1E2430',
+                            borderRadius: 8,
+                            padding: "5px 9px",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer"
+                          }}
+                        >
+                          עדכון יחסי
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDebtForm({ ...debtForm, amountMode: "absolute" })}
+                          style={{
+                            border: "1px solid",
+                            borderColor: debtForm.amountMode === "absolute" ? "#4C7A92" : (darkMode ? '#3A3B40' : '#D7D1C5'),
+                            background: debtForm.amountMode === "absolute" ? (darkMode ? '#1E2F39' : '#EAF4F8') : 'transparent',
+                            color: darkMode ? '#E4E5E9' : '#1E2430',
+                            borderRadius: 8,
+                            padding: "5px 9px",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer"
+                          }}
+                        >
+                          סכום חדש
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 11, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 6 }}>
+                        {debtForm.amountMode === "relative"
+                          ? "💡 הזן +50 כדי להוסיף 50, או -100 כדי להפחית 100 מהסכום הנוכחי."
+                          : "💡 הזן סכום סופי חדש, לדוגמה: 450"}
+                      </div>
                     </div>
                     <div style={{ flex: 1 }}>
                       <label style={st.fieldLabel}>תאריך הרישום</label>
