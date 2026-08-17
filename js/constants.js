@@ -78,6 +78,94 @@ function getExpiryStatus(expiryDate) {
       }
     }
 
+function getDebtDueStatus(dueDate) {
+      if (!dueDate) return null;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const due = new Date(dueDate + "T00:00:00");
+      const diffDays = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) {
+        return { status: "overdue", label: `באיחור ${Math.abs(diffDays)} ימים`, color: "#D9534F", days: diffDays };
+      }
+      if (diffDays === 0) {
+        return { status: "today", label: "יעד היום", color: "#D9534F", days: 0 };
+      }
+      if (diffDays <= 3) {
+        return { status: "soon", label: `יעד בעוד ${diffDays} ימים`, color: "#E8952E", days: diffDays };
+      }
+      return { status: "ok", label: `יעד: ${dueDate.split("-").reverse().join("/")}`, color: "#00897B", days: diffDays };
+    }
+
+function formatDueDateHebrew(dueDate) {
+      if (!dueDate) return "";
+      const d = new Date(dueDate + "T00:00:00");
+      return `${d.getDate()}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+    }
+
+function normalizePhoneForWhatsApp(phone) {
+      let clean = (phone || "").replace(/[^0-9]/g, "");
+      if (!clean) return "";
+      if (clean.startsWith("0")) clean = "972" + clean.slice(1);
+      return clean;
+    }
+
+function buildDebtReminderMessage(debt, template = "reminder") {
+      const isIOwe = debt.type === "i_owe";
+      const amount = fmtMoney(debt.amount);
+      const notes = debt.notes ? ` על ${debt.notes}` : "";
+      const due = debt.dueDate ? formatDueDateHebrew(debt.dueDate) : "";
+      const dueStatus = getDebtDueStatus(debt.dueDate);
+      const dueLine = due
+        ? (dueStatus?.status === "overdue"
+          ? ` (היית אמור/ה לסגור עד ${due})`
+          : ` (יעד: ${due})`)
+        : "";
+
+      const templates = {
+        friendly: isIOwe
+          ? `היי ${debt.person} 😊 רציתי לעדכן שאני זוכר/ת על ה-${amount} שאני חייב/ת לך${notes}. אעביר בהקדם בביט/פייבוקס. תודה 🙏`
+          : `היי ${debt.person} 😊 מה נשמע? רק רציתי לעדכן לגבי ה-${amount}${notes}${dueLine}. כשתוכל/י — אשמח אם תעביר/י בביט/פייבוקס. תודה!`,
+        reminder: isIOwe
+          ? `היי ${debt.person} 👋 תזכורת: אני חייב/ת לך ${amount}${notes}${dueLine}. אעדכן כשאעביר בביט/פייבוקס.`
+          : `היי ${debt.person} 👋 תזכורת עדינה: נשאר ${amount}${notes}${dueLine}. כשיוצא לך להעביר בביט/פייבוקס — אשמח 🙏`,
+        urgent: isIOwe
+          ? `היי ${debt.person}, רציתי לעדכן על החוב של ${amount}${notes}${dueLine}. אשמח אם נסגור את זה בהקדם. תודה!`
+          : `היי ${debt.person}, תזכורת לגבי ${amount}${notes}${dueLine} שעדיין לא הוחזר. אפשר לסגור את זה? תודה 🙏`
+      };
+
+      return templates[template] || templates.reminder;
+    }
+
+function openDebtWhatsApp(debt, template = "reminder") {
+      const msg = buildDebtReminderMessage(debt, template);
+      const cleanPhone = normalizePhoneForWhatsApp(debt.phone);
+      const url = cleanPhone
+        ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
+        : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+      window.open(url, "_blank");
+    }
+
+function needsDebtReminder(debt) {
+      if (!debt || debt.isPaid) return false;
+      const dueStatus = getDebtDueStatus(debt.dueDate);
+      if (dueStatus && ["overdue", "today", "soon"].includes(dueStatus.status)) return true;
+      if (debt.date) {
+        const opened = new Date(debt.date + "T00:00:00");
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const daysSinceOpen = Math.floor((today - opened) / (1000 * 60 * 60 * 24));
+        if (!debt.lastRemindedAt && daysSinceOpen >= 7) return true;
+      }
+      if (debt.lastRemindedAt) {
+        const last = new Date(debt.lastRemindedAt + "T00:00:00");
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const daysSinceReminder = Math.floor((today - last) / (1000 * 60 * 60 * 24));
+        if (daysSinceReminder >= 14) return true;
+      }
+      return false;
+    }
+
 function getMonthGrid(ym) {
       const [y, m] = ym.split("-").map(Number);
       const firstDay = new Date(y, m - 1, 1);
@@ -151,7 +239,8 @@ const emptyDebtForm = () => ({
       date: todayISO(),
       dueDate: "",
       isPaid: false,
-      paidDate: null
+      paidDate: null,
+      lastRemindedAt: null
     });
 
 const emptyAccountForm = () => ({

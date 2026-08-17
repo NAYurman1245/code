@@ -7,11 +7,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
       const [taxPercent, setTaxPercent] = useState(0);
       const [loaded, setLoaded] = useState(false);
       const [subView, setSubView] = useState("debts"); // 'debts' | 'savings' | 'accounts' | 'transactions'
-      const [debtFilter, setDebtFilter] = useState("all"); // 'all' | 'i_owe' | 'they_owe_me' | 'open' | 'paid'
+      const [debtFilter, setDebtFilter] = useState("all"); // 'all' | 'i_owe' | 'they_owe_me' | 'open' | 'paid' | 'remind'
       
       // Modals
       const [debtModalOpen, setDebtModalOpen] = useState(false);
       const [debtForm, setDebtForm] = useState(emptyDebtForm());
+      const [reminderModalOpen, setReminderModalOpen] = useState(false);
+      const [activeDebtForReminder, setActiveDebtForReminder] = useState(null);
+      const [reminderTemplate, setReminderTemplate] = useState("reminder");
       const [splitBillModalOpen, setSplitBillModalOpen] = useState(false);
       const [splitBillForm, setSplitBillForm] = useState({ amount: "", peopleCount: "2", names: "", reason: "" });
       
@@ -125,6 +128,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         return totalAccountsBalance + totalSavings + totalTheyOweMe - totalIOwe;
       }, [totalAccountsBalance, totalSavings, totalTheyOweMe, totalIOwe]);
 
+      const debtsNeedingReminder = useMemo(() => {
+        return (debts || []).filter(d => needsDebtReminder(d));
+      }, [debts]);
+
       // Filtered debts
       const filteredDebts = useMemo(() => {
         return [...(debts || [])].sort((a, b) => (b.date || "").localeCompare(a.date || "")).filter(d => {
@@ -133,6 +140,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
           if (debtFilter === "they_owe_me") return d.type === "they_owe_me" && !d.isPaid;
           if (debtFilter === "open") return !d.isPaid;
           if (debtFilter === "paid") return d.isPaid;
+          if (debtFilter === "remind") return needsDebtReminder(d);
           return true;
         });
       }, [debts, debtFilter]);
@@ -214,28 +222,25 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         });
       }
 
-      // Feature 3: WhatsApp Share
-      function shareDebtWhatsApp(d) {
-        const isIOwe = d.type === "i_owe";
-        let msg = "";
-        if (isIOwe) {
-          msg = `היי ${d.person} 👋 רציתי לעדכן שאני זוכר לגבי ה-${fmtMoney(d.amount)} שאני חייב לך${d.notes ? ` על ${d.notes}` : ""}. אני אעביר לך בהקדם בביט/פייבוקס!`;
-        } else {
-          msg = `היי ${d.person} 👋 תזכורת קטנה לגבי ה-${fmtMoney(d.amount)}${d.notes ? ` על ${d.notes}` : ""} כשיוצא לך להעביר בביט/פייבוקס 🙏`;
-        }
-        
-        let cleanPhone = (d.phone || "").replace(/[^0-9]/g, "");
-        if (cleanPhone.startsWith("0")) {
-          cleanPhone = "972" + cleanPhone.slice(1);
-        }
-        
-        let url = "";
-        if (cleanPhone) {
-          url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
-        } else {
-          url = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
-        }
-        window.open(url, "_blank");
+      // WhatsApp debt reminder
+      function openDebtReminderModal(d) {
+        const dueStatus = getDebtDueStatus(d.dueDate);
+        setActiveDebtForReminder(d);
+        setReminderTemplate(
+          dueStatus && ["overdue", "today"].includes(dueStatus.status) ? "urgent" : "reminder"
+        );
+        setReminderModalOpen(true);
+      }
+
+      function sendDebtReminder() {
+        if (!activeDebtForReminder) return;
+        openDebtWhatsApp(activeDebtForReminder, reminderTemplate);
+        const remindedAt = todayISO();
+        setDebts(prev => prev.map(d => (
+          d.id === activeDebtForReminder.id ? { ...d, lastRemindedAt: remindedAt } : d
+        )));
+        setReminderModalOpen(false);
+        setActiveDebtForReminder(null);
       }
 
       // Handlers for Savings Goals (Feature 4)
@@ -642,6 +647,45 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     </div>
                   </div>
 
+                  {debtsNeedingReminder.length > 0 && (
+                    <div style={{
+                      background: darkMode ? "linear-gradient(135deg, #183324 0%, #1F2A24 100%)" : "linear-gradient(135deg, #E8F9EE 0%, #F0FFF4 100%)",
+                      border: `1.5px solid ${darkMode ? '#245237' : '#C7F2D6'}`,
+                      borderRadius: 14,
+                      padding: "12px 14px",
+                      marginBottom: 14,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10
+                    }}>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800, color: "#25D366", marginBottom: 2 }}>
+                          💬 {debtsNeedingReminder.length} חובות ממתינים לתזכורת
+                        </div>
+                        <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                          באיחור, יעד קרוב, או לא נשלחה תזכורת זמן רב
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setDebtFilter("remind")}
+                        style={{
+                          background: "#25D366",
+                          color: "#FFFFFF",
+                          border: "none",
+                          borderRadius: 10,
+                          padding: "8px 12px",
+                          fontSize: 12,
+                          fontWeight: 800,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap"
+                        }}
+                      >
+                        הצג
+                      </button>
+                    </div>
+                  )}
+
                   {/* Filter Chips */}
                   <div className="st-scrollrow" style={{ gap: 6, marginBottom: 14 }}>
                     <button 
@@ -679,6 +723,15 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     >
                       שולמו ({(debts || []).filter(d => d.isPaid).length})
                     </button>
+                    {debtsNeedingReminder.length > 0 && (
+                      <button 
+                        className="st-chip" 
+                        style={debtFilter === "remind" ? { background: darkMode ? "#183324" : "#E8F9EE", borderColor: "#25D366", color: "#25D366" } : undefined} 
+                        onClick={() => setDebtFilter("remind")}
+                      >
+                        💬 לתזכורת ({debtsNeedingReminder.length})
+                      </button>
+                    )}
                   </div>
 
                   {filteredDebts.length === 0 ? (
@@ -690,6 +743,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                       {filteredDebts.map((d, index) => {
                         const isIOwe = d.type === "i_owe";
+                        const dueStatus = getDebtDueStatus(d.dueDate);
+                        const showReminderBadge = needsDebtReminder(d);
                         return (
                           <div 
                             key={d.id || index}
@@ -725,9 +780,23 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                   </div>
                                   <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
                                     {isIOwe ? "אני חייב לו/לה" : "חייב/ת לי"} · {d.date ? dateLabel(d.date) : ""}
-                                    {d.dueDate ? ` · יעד: ${d.dueDate}` : ""}
                                     {d.phone ? ` · 📱 ${d.phone}` : ""}
                                   </div>
+                                  {dueStatus && (
+                                    <div style={{ fontSize: 11, fontWeight: 700, color: dueStatus.color, marginTop: 2 }}>
+                                      {dueStatus.label}
+                                    </div>
+                                  )}
+                                  {d.lastRemindedAt && (
+                                    <div style={{ fontSize: 11, color: darkMode ? '#6B7280' : '#9AA1AC', marginTop: 2 }}>
+                                      תזכורת אחרונה: {formatDueDateHebrew(d.lastRemindedAt)}
+                                    </div>
+                                  )}
+                                  {showReminderBadge && !d.isPaid && (
+                                    <div style={{ fontSize: 11, fontWeight: 700, color: "#25D366", marginTop: 2 }}>
+                                      💬 מומלץ לשלוח תזכורת
+                                    </div>
+                                  )}
                                 </div>
                               </div>
 
@@ -784,27 +853,29 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                   {d.isPaid ? "פתח חוב מחדש" : "סמן כשולם"}
                                 </button>
 
-                                {/* Feature 3: WhatsApp Share Button */}
-                                <button
-                                  onClick={() => shareDebtWhatsApp(d)}
-                                  style={{
-                                    background: darkMode ? "#183324" : "#E8F9EE",
-                                    color: "#25D366",
-                                    border: `1px solid ${darkMode ? '#245237' : '#C7F2D6'}`,
-                                    borderRadius: 8,
-                                    padding: "6px 10px",
-                                    fontSize: 12,
-                                    fontWeight: 700,
-                                    cursor: "pointer",
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: 5
-                                  }}
-                                  title="שתף תזכורת בוואטסאפ"
-                                >
-                                  <WhatsAppIcon size={15} />
-                                  <span>וואטסאפ</span>
-                                </button>
+                                {/* WhatsApp Reminder Button */}
+                                {!d.isPaid && (
+                                  <button
+                                    onClick={() => openDebtReminderModal(d)}
+                                    style={{
+                                      background: showReminderBadge ? (darkMode ? "#1B4D32" : "#D4F5E0") : (darkMode ? "#183324" : "#E8F9EE"),
+                                      color: "#25D366",
+                                      border: `1px solid ${showReminderBadge ? "#25D366" : (darkMode ? '#245237' : '#C7F2D6')}`,
+                                      borderRadius: 8,
+                                      padding: "6px 10px",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 5
+                                    }}
+                                    title="שלח תזכורת בוואטסאפ"
+                                  >
+                                    <WhatsAppIcon size={15} />
+                                    <span>תזכורת</span>
+                                  </button>
+                                )}
                               </div>
 
                               <div style={{ display: "flex", gap: 4 }}>
@@ -1360,6 +1431,88 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               </>
             )}
 
+            {/* MODAL: WhatsApp Debt Reminder */}
+            {reminderModalOpen && activeDebtForReminder && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setReminderModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={st.sheetHandle} />
+                  <div style={st.sheetHeader}>
+                    <div style={st.sheetTitle}>תזכורת בוואטסאפ</div>
+                    <button className="st-icon-btn" onClick={() => setReminderModalOpen(false)}><X size={17} /></button>
+                  </div>
+
+                  <div style={{
+                    background: darkMode ? "#183324" : "#E8F9EE",
+                    border: `1px solid ${darkMode ? '#245237' : '#C7F2D6'}`,
+                    borderRadius: 12,
+                    padding: "12px 14px",
+                    marginBottom: 14
+                  }}>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                      {activeDebtForReminder.person} · {fmtMoney(activeDebtForReminder.amount)}
+                    </div>
+                    <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#6B7280', marginTop: 4 }}>
+                      {activeDebtForReminder.type === "i_owe" ? "אני חייב/ת" : "חייב/ת לי"}
+                      {activeDebtForReminder.phone ? ` · ${activeDebtForReminder.phone}` : " · ללא מספר (תבחר איש קשר בוואטסאפ)"}
+                    </div>
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>סוג ההודעה</label>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {[
+                        { id: "friendly", label: "😊 ידידותי", desc: "טון רך ולא לוחץ" },
+                        { id: "reminder", label: "👋 תזכורת רגילה", desc: "ברור ומנומס" },
+                        { id: "urgent", label: "⚠️ דחוף", desc: "כשהיעד עבר או קרוב" }
+                      ].map(opt => (
+                        <button
+                          key={opt.id}
+                          onClick={() => setReminderTemplate(opt.id)}
+                          style={{
+                            textAlign: "right",
+                            background: reminderTemplate === opt.id ? (darkMode ? "#1B4D32" : "#D4F5E0") : (darkMode ? "#25262B" : "#FFFFFF"),
+                            border: `2px solid ${reminderTemplate === opt.id ? "#25D366" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                            borderRadius: 12,
+                            padding: "10px 12px",
+                            cursor: "pointer",
+                            color: darkMode ? '#E4E5E9' : '#1E2430'
+                          }}
+                        >
+                          <div style={{ fontWeight: 800, fontSize: 14 }}>{opt.label}</div>
+                          <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 2 }}>{opt.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>תצוגה מקדימה</label>
+                    <div style={{
+                      background: darkMode ? "#1F2024" : "#F9F8F5",
+                      border: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}`,
+                      borderRadius: 12,
+                      padding: "12px 14px",
+                      fontSize: 13.5,
+                      lineHeight: 1.5,
+                      color: darkMode ? '#C4C7CF' : '#4B5563',
+                      whiteSpace: "pre-wrap"
+                    }}>
+                      {buildDebtReminderMessage(activeDebtForReminder, reminderTemplate)}
+                    </div>
+                  </div>
+
+                  <button
+                    className="st-primary-btn"
+                    style={{ background: "#25D366" }}
+                    onClick={sendDebtReminder}
+                  >
+                    <WhatsAppIcon size={17} /> שלח בוואטסאפ
+                  </button>
+                </div>
+              </>
+            )}
+
             {/* MODAL: ADD / EDIT DEBT (with Feature 3 Phone support) */}
             {debtModalOpen && (
               <>
@@ -1509,6 +1662,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       value={debtForm.dueDate || ""} 
                       onChange={(e) => setDebtForm({ ...debtForm, dueDate: e.target.value })} 
                     />
+                    <div style={{ fontSize: 11, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 6 }}>
+                      💡 כשהיעד מתקרב או עובר — החוב יופיע ב"לתזכורת" עם הודעת וואטסאפ מוכנה
+                    </div>
                   </div>
 
                   <div style={st.sheetField}>
