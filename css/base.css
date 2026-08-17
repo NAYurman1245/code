@@ -1,0 +1,21 @@
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800;900&family=Roboto+Mono:wght@400;500;600;700&display=swap');
+:root {
+  --bg: #F2EFE9;
+  --surface: #FDFBF7;
+  --text: #1E2430;
+  --accent: #E8952E;
+}
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  font-family: 'Heebo', sans-serif;
+  transition: background 0.3s ease;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+body.dark-mode {
+  --bg: #141619;
+  --surface: #1E2024;
+  --text: #E4E5E9;
+}
