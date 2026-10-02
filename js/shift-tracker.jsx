@@ -1042,6 +1042,26 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
               <div style={{ height: 120 }} />
             </div>
 
+            {/* Cross-page navigation */}
+            <div style={{ ...st.bottomNav, borderBottom: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}`, borderTop: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+              <button 
+                className="st-tab" 
+                style={{ color: "#E8952E", fontWeight: 700 }}
+                onClick={() => onBackToHome("finances")}
+              >
+                <Coins size={20} />
+                <span>מעבר לכספים</span>
+              </button>
+              <button 
+                className="st-tab" 
+                style={{ color: darkMode ? '#8B8F96' : '#9AA1AC' }}
+                onClick={() => onBackToHome("landing")}
+              >
+                <Home size={20} />
+                <span>עבור לבית</span>
+              </button>
+            </div>
+
             <div style={st.bottomNav}>
               <button className="st-tab" style={{ color: view === "list" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("list")}>
                 <List size={19} />רשימה

@@ -21,6 +21,29 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
       const [accountModalOpen, setAccountModalOpen] = useState(false);
       const [accountForm, setAccountForm] = useState(emptyAccountForm());
 
+      // Debt payment modal state
+      const [debtPaymentModalOpen, setDebtPaymentModalOpen] = useState(false);
+      const [debtPaymentTarget, setDebtPaymentTarget] = useState(null);
+      const [debtPaymentAccountId, setDebtPaymentAccountId] = useState("");
+
+      // Debt search, sort & partial repayment states
+      const [debtSearch, setDebtSearch] = useState("");
+      const [debtSort, setDebtSort] = useState("default"); // 'default' | 'amount_desc' | 'amount_asc' | 'date_desc'
+      const [partialDebtModalOpen, setPartialDebtModalOpen] = useState(false);
+      const [partialDebtTarget, setPartialDebtTarget] = useState(null);
+      const [partialDebtAmount, setPartialDebtAmount] = useState("");
+      const [partialDebtAccountId, setPartialDebtAccountId] = useState("");
+
+      // Quick deposit modal state
+      const [quickDepositModalOpen, setQuickDepositModalOpen] = useState(false);
+      const [quickDepositForm, setQuickDepositForm] = useState({ accountId: "", amount: "", note: "", type: "income" });
+
+      // Direct balance modal state (הוספה/הפחתה ישירה מהסכום הכללי)
+      const [directBalanceModalOpen, setDirectBalanceModalOpen] = useState(false);
+      const [directBalanceAmount, setDirectBalanceAmount] = useState("");
+      const [directBalanceType, setDirectBalanceType] = useState("income"); // 'income' | 'expense'
+      const [directBalanceNote, setDirectBalanceNote] = useState("");
+
       const [savingsModalOpen, setSavingsModalOpen] = useState(false);
       const [savingsForm, setSavingsForm] = useState(emptySavingsGoalForm());
 
@@ -132,9 +155,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         return (debts || []).filter(d => needsDebtReminder(d));
       }, [debts]);
 
-      // Filtered debts
+      // Filtered debts with search, sort, and sinking paid debts to bottom
       const filteredDebts = useMemo(() => {
-        return [...(debts || [])].sort((a, b) => (b.date || "").localeCompare(a.date || "")).filter(d => {
+        let list = [...(debts || [])].filter(d => {
           if (!d) return false;
           if (debtFilter === "i_owe") return d.type === "i_owe" && !d.isPaid;
           if (debtFilter === "they_owe_me") return d.type === "they_owe_me" && !d.isPaid;
@@ -143,40 +166,87 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
           if (debtFilter === "remind") return needsDebtReminder(d);
           return true;
         });
-      }, [debts, debtFilter]);
+
+        if (debtSearch && debtSearch.trim()) {
+          const q = debtSearch.trim().toLowerCase();
+          list = list.filter(d => {
+            const pMatch = (d.person || "").toLowerCase().includes(q);
+            const nMatch = (d.notes || "").toLowerCase().includes(q);
+            const phMatch = (d.phone || "").toLowerCase().includes(q);
+            return pMatch || nMatch || phMatch;
+          });
+        }
+
+        // Sort: unpaid debts always stay on top, paid debts go to bottom!
+        list.sort((a, b) => {
+          const aPaid = Boolean(a.isPaid);
+          const bPaid = Boolean(b.isPaid);
+          if (aPaid !== bPaid) {
+            return aPaid ? 1 : -1; // paid sinks to bottom
+          }
+          if (debtSort === "amount_desc") {
+            return (Number(b.amount) || 0) - (Number(a.amount) || 0);
+          }
+          if (debtSort === "amount_asc") {
+            return (Number(a.amount) || 0) - (Number(b.amount) || 0);
+          }
+          if (debtSort === "dueDate") {
+            if (!a.dueDate) return 1;
+            if (!b.dueDate) return -1;
+            return (a.dueDate || "").localeCompare(b.dueDate || "");
+          }
+          return (b.date || "").localeCompare(a.date || "");
+        });
+
+        return list;
+      }, [debts, debtFilter, debtSearch, debtSort]);
 
       // Handlers for Debts
-      function openAddDebt(type = "i_owe") {
-        setDebtForm({ ...emptyDebtForm(), type });
+      function openAddDebt(type = "they_owe_me") {
+        setDebtForm({
+          id: "",
+          person: "",
+          amount: "",
+          type: type || "they_owe_me",
+          phone: "",
+          dueDate: "",
+          notes: "",
+          date: todayISO(),
+          isPaid: false
+        });
         setDebtModalOpen(true);
       }
 
       function openEditDebt(d) {
-        setDebtForm({ ...d, phone: d.phone || "", amountMode: "relative" });
+        setDebtForm({
+          ...d,
+          phone: d.phone || "",
+          dueDate: d.dueDate || "",
+          notes: d.notes || "",
+          date: d.date || todayISO()
+        });
         setDebtModalOpen(true);
       }
 
       function saveDebt() {
         if (!debtForm.person.trim() || !debtForm.amount) return;
-
-        const existingDebt = debtForm.id ? (debts.find(d => d.id === debtForm.id) || null) : null;
-        const startingAmount = existingDebt ? (Number(existingDebt.amount) || 0) : 0;
-        const shouldUseRelativeMode = (debtForm.amountMode === "relative") || Boolean(debtForm.id);
-        const finalAmount = shouldUseRelativeMode ? resolveDebtAmountInput(debtForm.amount, startingAmount) : (Number(debtForm.amount) || 0);
+        const finalAmount = Math.max(0, Number(debtForm.amount) || 0);
+        if (finalAmount <= 0) return;
 
         const payload = {
           ...debtForm,
           person: debtForm.person.trim(),
           phone: (debtForm.phone || "").trim(),
-          amountMode: shouldUseRelativeMode ? "relative" : "absolute",
           amount: finalAmount,
-          date: debtForm.date || todayISO()
+          date: debtForm.date || todayISO(),
+          dueDate: debtForm.dueDate || "",
+          notes: (debtForm.notes || "").trim()
         };
 
         if (debtForm.id) {
           setDebts(prev => prev.map(d => d.id === debtForm.id ? payload : d));
         } else {
-          setDebts(prev => [{ ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, ...prev]);
+          setDebts(prev => [{ ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), isPaid: false }, ...prev]);
         }
         setDebtModalOpen(false);
       }
@@ -205,14 +275,238 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         setSplitBillForm({ amount: "", peopleCount: "2", names: "", reason: "" });
       }
 
+      function getOrCreatePrimaryAccount(accList) {
+        if (!accList || accList.length === 0) {
+          const newAcc = { id: "acc1", name: "חשבון ראשי", type: "bank", balance: 0, notes: "חשבון ראשי" };
+          return { primaryAcc: newAcc, updatedList: [newAcc] };
+        }
+        const existing = accList.find(a => a.type === "bank") || accList.find(a => a.type !== "voucher") || accList[0];
+        return { primaryAcc: existing, updatedList: accList };
+      }
+
       function toggleDebtPaid(id) {
+        const debt = debts.find(d => d.id === id);
+        if (!debt) return;
+        const amt = Number(debt.amount) || 0;
+
+        if (debt.isPaid) {
+          // Reopen debt -> revert balance changes
+          setDebts(prev => prev.map(d => {
+            if (d.id === id) return { ...d, isPaid: false, paidDate: null };
+            return d;
+          }));
+
+          setAccounts(prev => {
+            const { primaryAcc, updatedList } = getOrCreatePrimaryAccount(prev);
+            return updatedList.map(a => {
+              if (a.id === primaryAcc.id) {
+                // If it was they_owe_me, it had added money, so reopening removes it
+                // If it was i_owe, it had deducted money, so reopening adds it back
+                const delta = debt.type === "they_owe_me" ? -amt : amt;
+                return { ...a, balance: (Number(a.balance) || 0) + delta };
+              }
+              return a;
+            });
+          });
+
+          setDepositSuccessMsg(`✓ החוב של ${debt.person} נפתח מחדש והסכום הכללי עודכן בהתאם`);
+          setTimeout(() => setDepositSuccessMsg(""), 3500);
+        } else {
+          // Marking as paid -> IMMEDIATELY add or deduct money!
+          setDebts(prev => prev.map(d => {
+            if (d.id === id) return { ...d, isPaid: true, paidDate: todayISO() };
+            return d;
+          }));
+
+          setAccounts(prev => {
+            const { primaryAcc, updatedList } = getOrCreatePrimaryAccount(prev);
+            return updatedList.map(a => {
+              if (a.id === primaryAcc.id) {
+                // they_owe_me: someone returned money to me -> balance increases!
+                // i_owe: I paid my debt to someone -> balance decreases!
+                const delta = debt.type === "they_owe_me" ? amt : -amt;
+                return { ...a, balance: (Number(a.balance) || 0) + delta };
+              }
+              return a;
+            });
+          });
+
+          // Register transaction
+          const txn = {
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            type: debt.type === "they_owe_me" ? "income" : "expense",
+            amount: amt,
+            category: debt.type === "they_owe_me" ? "החזר חוב" : "תשלום חוב",
+            description: `${debt.type === "they_owe_me" ? "החזר חוב מ" : "תשלום חוב ל"}${debt.person || "לא ידוע"}`,
+            date: todayISO()
+          };
+          setTransactions(prev => [txn, ...prev]);
+
+          if (debt.type === "they_owe_me") {
+            setDepositSuccessMsg(`✓ חוב הוחזר! ${fmtMoney(amt)} נוספו לסכום הכללי 🎉`);
+          } else {
+            setDepositSuccessMsg(`✓ חוב שולם! ${fmtMoney(amt)} ירדו מהסכום הכללי`);
+          }
+          setTimeout(() => setDepositSuccessMsg(""), 3500);
+        }
+      }
+
+      function confirmDebtPayment() {
+        // Kept for backward compatibility if ever called
+        if (!debtPaymentTarget) return;
+        toggleDebtPaid(debtPaymentTarget.id);
+        setDebtPaymentModalOpen(false);
+        setDebtPaymentTarget(null);
+      }
+
+      // Handlers for partial debt repayment
+      function openPartialDebtPayment(debt) {
+        setPartialDebtTarget(debt);
+        setPartialDebtAmount("");
+        setPartialDebtAccountId("");
+        setPartialDebtModalOpen(true);
+      }
+
+      function confirmPartialDebtPayment() {
+        if (!partialDebtTarget) return;
+        const debt = partialDebtTarget;
+        const currentAmt = Number(debt.amount) || 0;
+        const returnAmt = Number(partialDebtAmount) || 0;
+        if (returnAmt <= 0) return;
+
+        const isFullRepay = returnAmt >= currentAmt;
+        const newDebtAmount = Math.max(0, currentAmt - returnAmt);
+
+        // Update debt
         setDebts(prev => prev.map(d => {
-          if (d.id === id) {
-            const nextPaid = !d.isPaid;
-            return { ...d, isPaid: nextPaid, paidDate: nextPaid ? todayISO() : null };
+          if (d.id === debt.id) {
+            if (isFullRepay) {
+              return { ...d, isPaid: true, paidDate: todayISO() };
+            } else {
+              const prevNotes = d.notes ? `${d.notes} · ` : "";
+              return { 
+                ...d, 
+                amount: newDebtAmount,
+                notes: `${prevNotes}הוחזר ${fmtMoney(returnAmt)} ב-${todayISO()}`
+              };
+            }
           }
           return d;
         }));
+
+        // Update account balance (selected account or primary account)
+        setAccounts(prev => {
+          const { primaryAcc, updatedList } = getOrCreatePrimaryAccount(prev);
+          const targetId = partialDebtAccountId || primaryAcc.id;
+          return updatedList.map(a => {
+            if (a.id === targetId) {
+              if (debt.type === "they_owe_me") {
+                return { ...a, balance: (Number(a.balance) || 0) + returnAmt };
+              } else {
+                return { ...a, balance: (Number(a.balance) || 0) - returnAmt };
+              }
+            }
+            return a;
+          });
+        });
+
+        // Register transaction
+        const txn = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          type: debt.type === "they_owe_me" ? "income" : "expense",
+          amount: returnAmt,
+          category: debt.type === "they_owe_me" ? "החזר חוב חלקי" : "תשלום חוב חלקי",
+          description: `${debt.type === "they_owe_me" ? "החזר חלקי מ" : "תשלום חלקי ל"}${debt.person || "לא ידוע"} (${fmtMoney(returnAmt)})`,
+          date: todayISO()
+        };
+        setTransactions(prev => [txn, ...prev]);
+
+        setPartialDebtModalOpen(false);
+        setPartialDebtTarget(null);
+        setPartialDebtAmount("");
+
+        if (debt.type === "they_owe_me") {
+          setDepositSuccessMsg(`✓ ${fmtMoney(returnAmt)} נוספו לסכום הכללי 🎉`);
+        } else {
+          setDepositSuccessMsg(`✓ ${fmtMoney(returnAmt)} ירדו מהסכום הכללי`);
+        }
+        setTimeout(() => setDepositSuccessMsg(""), 3500);
+      }
+
+      // Direct General Balance Modal handlers (הוספה/הפחתה ישירה)
+      function openDirectBalanceModal(type = "income") {
+        setDirectBalanceType(type);
+        setDirectBalanceAmount("");
+        setDirectBalanceNote("");
+        setDirectBalanceModalOpen(true);
+      }
+
+      function submitDirectBalance() {
+        const amt = Number(directBalanceAmount) || 0;
+        if (amt <= 0) return;
+
+        setAccounts(prev => {
+          const { primaryAcc, updatedList } = getOrCreatePrimaryAccount(prev);
+          return updatedList.map(a => {
+            if (a.id === primaryAcc.id) {
+              const delta = directBalanceType === "income" ? amt : -amt;
+              return { ...a, balance: (Number(a.balance) || 0) + delta };
+            }
+            return a;
+          });
+        });
+
+        const txn = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          type: directBalanceType,
+          amount: amt,
+          category: directBalanceType === "income" ? "הכנסה" : "הוצאה",
+          description: directBalanceNote.trim() || (directBalanceType === "income" ? "הוספה לסכום הכללי" : "הפחתה מהסכום הכללי"),
+          date: todayISO()
+        };
+        setTransactions(prev => [txn, ...prev]);
+
+        setDirectBalanceModalOpen(false);
+        setDepositSuccessMsg(
+          directBalanceType === "income" 
+            ? `✓ ${fmtMoney(amt)} נוספו בהצלחה לסכום הכללי! 🎉` 
+            : `✓ ${fmtMoney(amt)} הופחתו מהסכום הכללי`
+        );
+        setTimeout(() => setDepositSuccessMsg(""), 3500);
+      }
+
+      // Quick deposit/withdraw money to/from account
+      function openQuickDeposit(accountId) {
+        setQuickDepositForm({ accountId: accountId || "", amount: "", note: "", type: "income" });
+        setQuickDepositModalOpen(true);
+      }
+
+      function submitQuickDeposit() {
+        const amt = Number(quickDepositForm.amount) || 0;
+        if (amt <= 0 || !quickDepositForm.accountId) return;
+
+        // Update account balance
+        setAccounts(prev => prev.map(a => {
+          if (a.id === quickDepositForm.accountId) {
+            const delta = quickDepositForm.type === "income" ? amt : -amt;
+            return { ...a, balance: (Number(a.balance) || 0) + delta };
+          }
+          return a;
+        }));
+
+        // Register transaction
+        const txn = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          type: quickDepositForm.type,
+          amount: amt,
+          category: quickDepositForm.type === "income" ? "הכנסה" : "הוצאה",
+          description: quickDepositForm.note.trim() || (quickDepositForm.type === "income" ? "הפקדה לחשבון" : "משיכה מחשבון"),
+          date: todayISO(),
+          accountId: quickDepositForm.accountId
+        };
+        setTransactions(prev => [txn, ...prev]);
+
+        setQuickDepositModalOpen(false);
       }
 
       function deleteDebt(id, index) {
@@ -544,15 +838,36 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                 background: darkMode ? "linear-gradient(135deg, #1B2930 0%, #203642 100%)" : "linear-gradient(135deg, #E6F3F8 0%, #D0E7F0 100%)",
                 borderColor: darkMode ? "#2A4B5C" : "#B8DCE8"
               }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
                   <div>
-                    <div style={{ fontSize: 12.5, color: darkMode ? '#8EBDD0' : '#356377', fontWeight: 600 }}>שווי כספי נטו (חשבונות + חסכונות + חובות)</div>
+                    <div style={{ fontSize: 12.5, color: darkMode ? '#8EBDD0' : '#356377', fontWeight: 600 }}>שווי כספי נטו (סכום כללי)</div>
                     <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 32, fontWeight: 800, color: netWorth >= 0 ? (darkMode ? '#B5E2F2' : '#1D4556') : "#D9534F" }}>
                       {fmtMoney(netWorth)}
                     </div>
                   </div>
-                  <div style={{ background: darkMode ? 'rgba(76,122,146,0.3)' : '#FFFFFF', padding: "6px 12px", borderRadius: 14, fontSize: 12, fontWeight: 700, color: darkMode ? '#8EBDD0' : '#356377' }}>
-                    יתרה כוללת
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                    <div style={{ background: darkMode ? 'rgba(76,122,146,0.3)' : '#FFFFFF', padding: "5px 10px", borderRadius: 12, fontSize: 11.5, fontWeight: 700, color: darkMode ? '#8EBDD0' : '#356377' }}>
+                      יתרה כוללת
+                    </div>
+                    <button
+                      onClick={() => openDirectBalanceModal("income")}
+                      style={{
+                        background: "#00897B",
+                        color: "#FFFFFF",
+                        border: "none",
+                        borderRadius: 10,
+                        padding: "6px 11px",
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        boxShadow: "0 2px 6px rgba(0,137,123,0.3)"
+                      }}
+                    >
+                      <Plus size={15} /> הוסף כסף לסכום
+                    </button>
                   </div>
                 </div>
 
@@ -639,12 +954,121 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       </button>
                       <button 
                         className="st-primary-btn" 
-                        style={{ width: "auto", padding: "8px 10px", fontSize: 13, background: "#4C7A92" }}
-                        onClick={() => openAddDebt("i_owe")}
+                        style={{ width: "auto", padding: "8px 12px", fontSize: 13, background: "#00897B" }}
+                        onClick={() => openAddDebt("they_owe_me")}
                       >
                         <Plus size={16} /> הוסף חוב
                       </button>
                     </div>
+                  </div>
+
+                  {/* Interactive Debt Overview Cards */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
+                    <div 
+                      onClick={() => setDebtFilter(debtFilter === "they_owe_me" ? "all" : "they_owe_me")}
+                      style={{
+                        background: darkMode ? (debtFilter === "they_owe_me" ? "#153D35" : "rgba(0,137,123,0.12)") : (debtFilter === "they_owe_me" ? "#DDF6F2" : "#EBF8F6"),
+                        border: `2px solid ${debtFilter === "they_owe_me" ? "#00897B" : (darkMode ? "#1B4742" : "#C5EDE7")}`,
+                        borderRadius: 14,
+                        padding: "12px 14px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                        boxShadow: debtFilter === "they_owe_me" ? "0 4px 12px rgba(0,137,123,0.25)" : "none"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: darkMode ? "#68D3C6" : "#00796B", display: "flex", alignItems: "center", gap: 4 }}>
+                          <ArrowDownLeft size={14} /> חייבים לי
+                        </div>
+                        {debtFilter === "they_owe_me" && (
+                          <span style={{ fontSize: 10, background: "#00897B", color: "#fff", padding: "1px 6px", borderRadius: 8, fontWeight: 700 }}>
+                            מסונן
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 800, fontSize: 20, color: darkMode ? "#68D3C6" : "#00796B" }}>
+                        {fmtMoney(totalTheyOweMe)}
+                      </div>
+                      <div style={{ fontSize: 11, color: darkMode ? "#8B8F96" : "#6B7280", marginTop: 2 }}>
+                        {(debts || []).filter(d => !d.isPaid && d.type === "they_owe_me").length} חובות פתוחים
+                      </div>
+                    </div>
+
+                    <div 
+                      onClick={() => setDebtFilter(debtFilter === "i_owe" ? "all" : "i_owe")}
+                      style={{
+                        background: darkMode ? (debtFilter === "i_owe" ? "#421E1E" : "rgba(217,83,79,0.12)") : (debtFilter === "i_owe" ? "#FFE6E6" : "#FFF0F0"),
+                        border: `2px solid ${debtFilter === "i_owe" ? "#D9534F" : (darkMode ? "#5C2828" : "#FCD8D8")}`,
+                        borderRadius: 14,
+                        padding: "12px 14px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                        boxShadow: debtFilter === "i_owe" ? "0 4px 12px rgba(217,83,79,0.25)" : "none"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: darkMode ? "#F29B9B" : "#C93B3B", display: "flex", alignItems: "center", gap: 4 }}>
+                          <ArrowUpRight size={14} /> אני חייב
+                        </div>
+                        {debtFilter === "i_owe" && (
+                          <span style={{ fontSize: 10, background: "#D9534F", color: "#fff", padding: "1px 6px", borderRadius: 8, fontWeight: 700 }}>
+                            מסונן
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 800, fontSize: 20, color: "#D9534F" }}>
+                        {fmtMoney(totalIOwe)}
+                      </div>
+                      <div style={{ fontSize: 11, color: darkMode ? "#8B8F96" : "#6B7280", marginTop: 2 }}>
+                        {(debts || []).filter(d => !d.isPaid && d.type === "i_owe").length} חובות פתוחים
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Search & Sort Controls */}
+                  <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                    <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center" }}>
+                      <div style={{ position: "absolute", right: 10, pointerEvents: "none", color: darkMode ? "#8B8F96" : "#9AA1AC", display: "flex" }}>
+                        <Search size={16} />
+                      </div>
+                      <input
+                        type="text"
+                        className="st-input"
+                        placeholder="חיפוש לפי שם או הערה..."
+                        value={debtSearch}
+                        onChange={e => setDebtSearch(e.target.value)}
+                        style={{ paddingRight: 32, paddingLeft: debtSearch ? 32 : 12, fontSize: 13.5, height: 38 }}
+                      />
+                      {debtSearch && (
+                        <button
+                          onClick={() => setDebtSearch("")}
+                          style={{
+                            position: "absolute",
+                            left: 8,
+                            background: "transparent",
+                            border: "none",
+                            cursor: "pointer",
+                            color: darkMode ? "#8B8F96" : "#9AA1AC",
+                            padding: 2,
+                            display: "flex"
+                          }}
+                        >
+                          <X size={15} />
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      className="st-input"
+                      value={debtSort}
+                      onChange={e => setDebtSort(e.target.value)}
+                      style={{ width: "auto", fontSize: 12.5, height: 38, padding: "0 10px", flexShrink: 0 }}
+                    >
+                      <option value="default">מיון: חדש לישן</option>
+                      <option value="amount_desc">סכום: מהגבוה לנמוך</option>
+                      <option value="amount_asc">סכום: מהנמוך לגבוה</option>
+                      <option value="dueDate">לפי תאריך יעד</option>
+                    </select>
                   </div>
 
                   {debtsNeedingReminder.length > 0 && (
@@ -704,17 +1128,17 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     </button>
                     <button 
                       className="st-chip" 
-                      style={debtFilter === "i_owe" ? st.chipActive : undefined} 
-                      onClick={() => setDebtFilter("i_owe")}
-                    >
-                      🔴 אני חייב ({(debts || []).filter(d => !d.isPaid && d.type === "i_owe").length})
-                    </button>
-                    <button 
-                      className="st-chip" 
-                      style={debtFilter === "they_owe_me" ? st.chipActive : undefined} 
+                      style={debtFilter === "they_owe_me" ? { background: "#00897B", color: "#fff", borderColor: "#00897B" } : undefined} 
                       onClick={() => setDebtFilter("they_owe_me")}
                     >
                       🟢 חייבים לי ({(debts || []).filter(d => !d.isPaid && d.type === "they_owe_me").length})
+                    </button>
+                    <button 
+                      className="st-chip" 
+                      style={debtFilter === "i_owe" ? { background: "#D9534F", color: "#fff", borderColor: "#D9534F" } : undefined} 
+                      onClick={() => setDebtFilter("i_owe")}
+                    >
+                      🔴 אני חייב ({(debts || []).filter(d => !d.isPaid && d.type === "i_owe").length})
                     </button>
                     <button 
                       className="st-chip" 
@@ -832,7 +1256,30 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             )}
 
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, paddingTop: 8, borderTop: `1px solid ${darkMode ? '#333438' : '#F0ECE1'}` }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                {!d.isPaid && (
+                                  <button
+                                    onClick={() => openPartialDebtPayment(d)}
+                                    style={{
+                                      background: darkMode ? "#1E2F39" : "#EAF4F8",
+                                      color: "#4C7A92",
+                                      border: `1px solid ${darkMode ? "#2A4B5C" : "#B8DCE8"}`,
+                                      borderRadius: 8,
+                                      padding: "6px 9px",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 4
+                                    }}
+                                    title="החזר חלק מהסכום"
+                                  >
+                                    <Coins size={14} />
+                                    <span>החזר חלקי</span>
+                                  </button>
+                                )}
+
                                 <button
                                   onClick={() => toggleDebtPaid(d.id)}
                                   style={{
@@ -840,17 +1287,17 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                     color: d.isPaid ? (darkMode ? "#E4E5E9" : "#1E2430") : "#00897B",
                                     border: "none",
                                     borderRadius: 8,
-                                    padding: "6px 10px",
+                                    padding: "6px 9px",
                                     fontSize: 12,
                                     fontWeight: 700,
                                     cursor: "pointer",
                                     display: "flex",
                                     alignItems: "center",
-                                    gap: 5
+                                    gap: 4
                                   }}
                                 >
                                   <CheckCircle2 size={14} />
-                                  {d.isPaid ? "פתח חוב מחדש" : "סמן כשולם"}
+                                  {d.isPaid ? "פתח מחדש" : "שולם מלא"}
                                 </button>
 
                                 {/* WhatsApp Reminder Button */}
@@ -862,17 +1309,17 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                       color: "#25D366",
                                       border: `1px solid ${showReminderBadge ? "#25D366" : (darkMode ? '#245237' : '#C7F2D6')}`,
                                       borderRadius: 8,
-                                      padding: "6px 10px",
+                                      padding: "6px 9px",
                                       fontSize: 12,
                                       fontWeight: 700,
                                       cursor: "pointer",
                                       display: "flex",
                                       alignItems: "center",
-                                      gap: 5
+                                      gap: 4
                                     }}
                                     title="שלח תזכורת בוואטסאפ"
                                   >
-                                    <WhatsAppIcon size={15} />
+                                    <WhatsAppIcon size={14} />
                                     <span>תזכורת</span>
                                   </button>
                                 )}
@@ -1127,6 +1574,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                         onClick={openAddAccount}
                       >
                         <Plus size={14} /> הוסף חשבון
+                      </button>
+                      <button className="st-chip" style={{ background: "#4C7A92", color: "#fff", border: "none" }} onClick={() => openQuickDeposit("")}>
+                        <Coins size={14} />הוסף / הפחת כסף
                       </button>
                     </div>
                   </div>
@@ -1513,49 +1963,30 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               </>
             )}
 
-            {/* MODAL: ADD / EDIT DEBT (with Feature 3 Phone support) */}
+            {/* MODAL: ADD / EDIT DEBT (Simplified & Fast) */}
             {debtModalOpen && (
               <>
                 <div className="st-sheet-backdrop" onClick={() => setDebtModalOpen(false)} />
                 <div className="st-sheet">
                   <div style={st.sheetHandle} />
                   <div style={st.sheetHeader}>
-                    <div style={st.sheetTitle}>{debtForm.id ? "עריכת חוב / הלוואה" : "הוספת חוב לאדם / הלוואה"}</div>
+                    <div style={st.sheetTitle}>{debtForm.id ? "עריכת חוב" : "הוספת חוב חדש"}</div>
                     <button className="st-icon-btn" onClick={() => setDebtModalOpen(false)}><X size={17} /></button>
                   </div>
 
+                  {/* Direction Selector */}
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
-                    <button
-                      type="button"
-                      onClick={() => setDebtForm({ ...debtForm, type: "i_owe" })}
-                      style={{
-                        padding: "10px",
-                        borderRadius: 10,
-                        border: `2px solid ${debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
-                        background: debtForm.type === "i_owe" ? (darkMode ? "#4A2A2A" : "#FFF0F0") : "transparent",
-                        color: debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#E4E5E9' : '#1E2430'),
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6
-                      }}
-                    >
-                      <ArrowUpRight size={16} /> אני חייב לו/לה
-                    </button>
                     <button
                       type="button"
                       onClick={() => setDebtForm({ ...debtForm, type: "they_owe_me" })}
                       style={{
-                        padding: "10px",
-                        borderRadius: 10,
+                        padding: "12px 10px",
+                        borderRadius: 12,
                         border: `2px solid ${debtForm.type === "they_owe_me" ? "#00897B" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
                         background: debtForm.type === "they_owe_me" ? (darkMode ? "#1B4742" : "#EBF8F6") : "transparent",
                         color: debtForm.type === "they_owe_me" ? "#00897B" : (darkMode ? '#E4E5E9' : '#1E2430'),
-                        fontWeight: 700,
-                        fontSize: 13,
+                        fontWeight: 800,
+                        fontSize: 14,
                         cursor: "pointer",
                         display: "flex",
                         alignItems: "center",
@@ -1563,23 +1994,60 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                         gap: 6
                       }}
                     >
-                      <ArrowDownLeft size={16} /> הוא/היא חייב/ת לי
+                      <ArrowDownLeft size={18} /> הוא/היא חייב/ת לי
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDebtForm({ ...debtForm, type: "i_owe" })}
+                      style={{
+                        padding: "12px 10px",
+                        borderRadius: 12,
+                        border: `2px solid ${debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        background: debtForm.type === "i_owe" ? (darkMode ? "#4A2A2A" : "#FFF0F0") : "transparent",
+                        color: debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        fontWeight: 800,
+                        fontSize: 14,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 6
+                      }}
+                    >
+                      <ArrowUpRight size={18} /> אני חייב לו/לה
                     </button>
                   </div>
 
-                  <div style={st.sheetRow2}>
-                    <div style={{ flex: 1.2 }}>
-                      <label style={st.fieldLabel}>שם האדם / הגוף</label>
+                  {/* Person Name & Amount */}
+                  <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+                    <div style={{ flex: 1.3 }}>
+                      <label style={st.fieldLabel}>שם האדם / הגוף *</label>
                       <input 
                         type="text" 
                         className="st-input" 
-                        placeholder="לדוגמה: דני, אבא, שותף..." 
+                        placeholder="לדוגמה: דני, עומר..." 
                         value={debtForm.person} 
                         onChange={(e) => setDebtForm({ ...debtForm, person: e.target.value })} 
+                        autoFocus
                       />
                     </div>
                     <div style={{ flex: 1 }}>
-                      <label style={st.fieldLabel}>טלפון (לוואטסאפ)</label>
+                      <label style={st.fieldLabel}>סכום (₪) *</label>
+                      <input 
+                        type="number" 
+                        inputMode="decimal" 
+                        className="st-input" 
+                        placeholder="0" 
+                        value={debtForm.amount} 
+                        onChange={(e) => setDebtForm({ ...debtForm, amount: e.target.value })} 
+                      />
+                    </div>
+                  </div>
+
+                  {/* Phone & Due Date */}
+                  <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+                    <div style={{ flex: 1 }}>
+                      <label style={st.fieldLabel}>טלפון לוואטסאפ (אופציונלי)</label>
                       <input 
                         type="tel" 
                         className="st-input" 
@@ -1588,103 +2056,35 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                         onChange={(e) => setDebtForm({ ...debtForm, phone: e.target.value })} 
                       />
                     </div>
-                  </div>
-
-                  <div style={st.sheetRow2}>
                     <div style={{ flex: 1 }}>
-                      <label style={st.fieldLabel}>סכום (₪)</label>
-                      <input 
-                        type="text" 
-                        inputMode="decimal" 
-                        className="st-input" 
-                        placeholder={debtForm.id ? "למשל +50 או -100" : "0"} 
-                        value={debtForm.amount} 
-                        onChange={(e) => setDebtForm({ ...debtForm, amount: e.target.value })} 
-                      />
-                      <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          onClick={() => setDebtForm({ ...debtForm, amountMode: "relative" })}
-                          style={{
-                            border: "1px solid",
-                            borderColor: debtForm.amountMode === "relative" ? "#4C7A92" : (darkMode ? '#3A3B40' : '#D7D1C5'),
-                            background: debtForm.amountMode === "relative" ? (darkMode ? '#1E2F39' : '#EAF4F8') : 'transparent',
-                            color: darkMode ? '#E4E5E9' : '#1E2430',
-                            borderRadius: 8,
-                            padding: "5px 9px",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            cursor: "pointer"
-                          }}
-                        >
-                          עדכון יחסי
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDebtForm({ ...debtForm, amountMode: "absolute" })}
-                          style={{
-                            border: "1px solid",
-                            borderColor: debtForm.amountMode === "absolute" ? "#4C7A92" : (darkMode ? '#3A3B40' : '#D7D1C5'),
-                            background: debtForm.amountMode === "absolute" ? (darkMode ? '#1E2F39' : '#EAF4F8') : 'transparent',
-                            color: darkMode ? '#E4E5E9' : '#1E2430',
-                            borderRadius: 8,
-                            padding: "5px 9px",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            cursor: "pointer"
-                          }}
-                        >
-                          סכום חדש
-                        </button>
-                      </div>
-                      <div style={{ fontSize: 11, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 6 }}>
-                        {debtForm.amountMode === "relative"
-                          ? "💡 הזן +50 כדי להוסיף 50, או -100 כדי להפחית 100 מהסכום הנוכחי."
-                          : "💡 הזן סכום סופי חדש, לדוגמה: 450"}
-                      </div>
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <label style={st.fieldLabel}>תאריך הרישום</label>
+                      <label style={st.fieldLabel}>תאריך יעד (אופציונלי)</label>
                       <input 
                         type="date" 
                         className="st-input" 
-                        value={debtForm.date} 
-                        onChange={(e) => setDebtForm({ ...debtForm, date: e.target.value })} 
+                        value={debtForm.dueDate || ""} 
+                        onChange={(e) => setDebtForm({ ...debtForm, dueDate: e.target.value })} 
                       />
                     </div>
                   </div>
 
-                  <div style={st.sheetField}>
-                    <label style={st.fieldLabel}>תאריך יעד להחזרה (אופציונלי)</label>
+                  {/* Notes */}
+                  <div style={{ marginBottom: 16 }}>
+                    <label style={st.fieldLabel}>הערה / סיבה (אופציונלי)</label>
                     <input 
-                      type="date" 
+                      type="text"
                       className="st-input" 
-                      value={debtForm.dueDate || ""} 
-                      onChange={(e) => setDebtForm({ ...debtForm, dueDate: e.target.value })} 
-                    />
-                    <div style={{ fontSize: 11, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 6 }}>
-                      💡 כשהיעד מתקרב או עובר — החוב יופיע ב"לתזכורת" עם הודעת וואטסאפ מוכנה
-                    </div>
-                  </div>
-
-                  <div style={st.sheetField}>
-                    <label style={st.fieldLabel}>📝 הערה / פירוט (חופשי)</label>
-                    <textarea 
-                      className="st-input" 
-                      placeholder="על מה החוב? (למשל: חלק בחשבון מסעדה, השתתפות במתנה, הלוואה...)"
-                      rows="3"
-                      value={debtForm.notes} 
+                      placeholder="על מה החוב? (מסעדה, הלוואה, קניות...)"
+                      value={debtForm.notes || ""} 
                       onChange={(e) => setDebtForm({ ...debtForm, notes: e.target.value })}
-                      style={{ resize: "vertical" }}
                     />
                   </div>
 
                   <button 
                     className="st-primary-btn" 
-                    style={{ background: "#4C7A92" }} 
+                    style={{ background: debtForm.type === "they_owe_me" ? "#00897B" : "#D9534F" }} 
                     onClick={saveDebt}
                   >
-                    <Plus size={17} /> {debtForm.id ? "שמור שינויים" : "שמור חוב"}
+                    <Check size={18} /> {debtForm.id ? "שמור שינויים" : "הוסף חוב"}
                   </button>
                 </div>
               </>
@@ -2310,6 +2710,244 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
                   <button className="st-primary-btn" style={{ background: txForm.type === "income" ? "#00897B" : "#D9534F" }} onClick={saveTransaction}>
                     <Plus size={17} /> שמור תנועה
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MODAL: DEBT PAYMENT */}
+            {debtPaymentModalOpen && debtPaymentTarget && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setDebtPaymentModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <h3 style={{ margin: '0 0 6px', fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                    {debtPaymentTarget.type === "they_owe_me" ? "💰 לאיזה חשבון הגיע הכסף?" : "💸 מאיזה חשבון שילמת?"}
+                  </h3>
+                  <p style={{ margin: '0 0 16px', fontSize: 14, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                    {debtPaymentTarget.type === "they_owe_me" ? `${debtPaymentTarget.person} מחזיר/ה` : `תשלום ל${debtPaymentTarget.person}`} — {fmtMoney(Number(debtPaymentTarget.amount) || 0)}
+                  </p>
+                  <select
+                    className="st-input"
+                    value={debtPaymentAccountId}
+                    onChange={e => setDebtPaymentAccountId(e.target.value)}
+                    style={{ marginBottom: 12 }}
+                  >
+                    <option value="">ללא הפקדה — רק סימון</option>
+                    {(accounts || []).filter(a => a.type !== "voucher").map(a => (
+                      <option key={a.id} value={a.id}>{a.name} ({fmtMoney(Number(a.balance) || 0)})</option>
+                    ))}
+                  </select>
+                  <button className="st-primary-btn" onClick={confirmDebtPayment}>
+                    <Check size={18} />אישור
+                  </button>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setDebtPaymentModalOpen(false)}>
+                    ביטול
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MODAL: QUICK DEPOSIT */}
+            {quickDepositModalOpen && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setQuickDepositModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <h3 style={{ margin: '0 0 16px', fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>💰 הוסף / הפחת כסף מחשבון</h3>
+                  
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                    <button
+                      className="st-chip"
+                      style={quickDepositForm.type === 'income' ? { background: '#E8952E', color: '#fff', border: 'none' } : {}}
+                      onClick={() => setQuickDepositForm(f => ({ ...f, type: 'income' }))}
+                    >הכנסה (+)</button>
+                    <button
+                      className="st-chip"
+                      style={quickDepositForm.type === 'expense' ? { background: '#D9534F', color: '#fff', border: 'none' } : {}}
+                      onClick={() => setQuickDepositForm(f => ({ ...f, type: 'expense' }))}
+                    >הוצאה (−)</button>
+                  </div>
+
+                  <select
+                    className="st-input"
+                    value={quickDepositForm.accountId}
+                    onChange={e => setQuickDepositForm(f => ({ ...f, accountId: e.target.value }))}
+                    style={{ marginBottom: 10 }}
+                  >
+                    <option value="">בחר חשבון...</option>
+                    {(accounts || []).filter(a => a.type !== "voucher").map(a => (
+                      <option key={a.id} value={a.id}>{a.name} ({fmtMoney(Number(a.balance) || 0)})</option>
+                    ))}
+                  </select>
+
+                  <input
+                    className="st-input"
+                    type="number"
+                    inputMode="decimal"
+                    placeholder="סכום (₪)"
+                    value={quickDepositForm.amount}
+                    onChange={e => setQuickDepositForm(f => ({ ...f, amount: e.target.value }))}
+                    style={{ marginBottom: 10 }}
+                  />
+
+                  <input
+                    className="st-input"
+                    type="text"
+                    placeholder="תיאור (אופציונלי)"
+                    value={quickDepositForm.note}
+                    onChange={e => setQuickDepositForm(f => ({ ...f, note: e.target.value }))}
+                    style={{ marginBottom: 14 }}
+                  />
+
+                  <button className="st-primary-btn" onClick={submitQuickDeposit}>
+                    <Check size={18} />אישור
+                  </button>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setQuickDepositModalOpen(false)}>
+                    ביטול
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MODAL: PARTIAL DEBT PAYMENT */}
+            {partialDebtModalOpen && partialDebtTarget && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setPartialDebtModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <h3 style={{ margin: '0 0 6px', fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                    {partialDebtTarget.type === "they_owe_me" ? "💸 החזר חלקי מחוב" : "💸 תשלום חלקי של חוב"}
+                  </h3>
+                  <p style={{ margin: '0 0 14px', fontSize: 14, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                    {partialDebtTarget.type === "they_owe_me" ? `${partialDebtTarget.person} חייב/ת לך` : `אתה חייב ל${partialDebtTarget.person}`} — <b>{fmtMoney(Number(partialDebtTarget.amount) || 0)}</b>
+                  </p>
+
+                  <label style={{ fontSize: 12, fontWeight: 700, color: darkMode ? '#C4C7CF' : '#5A6270', display: 'block', marginBottom: 4 }}>
+                    כמה {partialDebtTarget.type === "they_owe_me" ? "הוחזר לך בפועל" : "שילמת בפועל"}? (₪)
+                  </label>
+                  <input
+                    className="st-input"
+                    type="number"
+                    inputMode="decimal"
+                    placeholder="סכום שהוחזר..."
+                    value={partialDebtAmount}
+                    onChange={e => setPartialDebtAmount(e.target.value)}
+                    style={{ marginBottom: 12 }}
+                  />
+
+                  {Number(partialDebtAmount) > 0 && (
+                    <div style={{
+                      background: darkMode ? '#1E2F39' : '#EAF4F8',
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      marginBottom: 12,
+                      fontSize: 12.5,
+                      color: darkMode ? '#8EBDD0' : '#2C6277'
+                    }}>
+                      יתרת החוב שתישאר: <b>{fmtMoney(Math.max(0, (Number(partialDebtTarget.amount) || 0) - (Number(partialDebtAmount) || 0)))}</b>
+                      {Number(partialDebtAmount) >= (Number(partialDebtTarget.amount) || 0) && (
+                        <span> (✓ החוב ייסגר במלואו ויסומן כשולם)</span>
+                      )}
+                    </div>
+                  )}
+
+                  <label style={{ fontSize: 12, fontWeight: 700, color: darkMode ? '#C4C7CF' : '#5A6270', display: 'block', marginBottom: 4 }}>
+                    {partialDebtTarget.type === "they_owe_me" ? "לאיזה חשבון להפקיד את הכסף?" : "מאיזה חשבון שולם?"}
+                  </label>
+                  <select
+                    className="st-input"
+                    value={partialDebtAccountId}
+                    onChange={e => setPartialDebtAccountId(e.target.value)}
+                    style={{ marginBottom: 14 }}
+                  >
+                    <option value="">הסכום הכללי (חשבון ראשי ברירת מחדל)</option>
+                    {(accounts || []).filter(a => a.type !== "voucher").map(a => (
+                      <option key={a.id} value={a.id}>{a.name} ({fmtMoney(Number(a.balance) || 0)})</option>
+                    ))}
+                  </select>
+
+                  <button className="st-primary-btn" style={{ background: "#4C7A92" }} onClick={confirmPartialDebtPayment}>
+                    <Check size={18} /> אישור החזר
+                  </button>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setPartialDebtModalOpen(false)}>
+                    ביטול
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MODAL: DIRECT BALANCE (הוספה/הפחתה ישירה מהסכום הכללי) */}
+            {directBalanceModalOpen && (
+              <>
+                <div className="st-sheet-backdrop" onClick={() => setDirectBalanceModalOpen(false)} />
+                <div className="st-sheet">
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <h3 style={{ margin: 0, fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                      💰 {directBalanceType === "income" ? "הוספת כסף לסכום הכללי" : "הפחתת כסף מהסכום הכללי"}
+                    </h3>
+                    <button className="st-icon-btn" onClick={() => setDirectBalanceModalOpen(false)}><X size={17} /></button>
+                  </div>
+
+                  <p style={{ margin: '0 0 14px', fontSize: 13, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                    הסכום יתווסף ישירות ליתרה הכללית שלך, בלי צורך לפתוח חשבונות חדשים או להגדיר הגדרות נוספות.
+                  </p>
+
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                    <button
+                      type="button"
+                      className="st-chip"
+                      style={directBalanceType === 'income' ? { background: '#00897B', color: '#fff', border: 'none', fontWeight: 800 } : {}}
+                      onClick={() => setDirectBalanceType('income')}
+                    >
+                      🟢 הוסף לסכום (+)
+                    </button>
+                    <button
+                      type="button"
+                      className="st-chip"
+                      style={directBalanceType === 'expense' ? { background: '#D9534F', color: '#fff', border: 'none', fontWeight: 800 } : {}}
+                      onClick={() => setDirectBalanceType('expense')}
+                    >
+                      🔴 הפחת מהסכום (−)
+                    </button>
+                  </div>
+
+                  <label style={{ fontSize: 12, fontWeight: 700, color: darkMode ? '#C4C7CF' : '#5A6270', display: 'block', marginBottom: 4 }}>
+                    כמה כסף {directBalanceType === 'income' ? 'להוסיף' : 'להפחית'}? (₪) *
+                  </label>
+                  <input
+                    className="st-input"
+                    type="number"
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={directBalanceAmount}
+                    onChange={e => setDirectBalanceAmount(e.target.value)}
+                    style={{ marginBottom: 12, fontSize: 18, fontWeight: 700, padding: '12px' }}
+                    autoFocus
+                  />
+
+                  <label style={{ fontSize: 12, fontWeight: 700, color: darkMode ? '#C4C7CF' : '#5A6270', display: 'block', marginBottom: 4 }}>
+                    הערה / תיאור (אופציונלי)
+                  </label>
+                  <input
+                    className="st-input"
+                    type="text"
+                    placeholder={directBalanceType === 'income' ? "לדוגמה: מתנה, כסף מזומן, בונוס..." : "לדוגמה: משיכה, הוצאה חד פעמית..."}
+                    value={directBalanceNote}
+                    onChange={e => setDirectBalanceNote(e.target.value)}
+                    style={{ marginBottom: 16 }}
+                  />
+
+                  <button 
+                    className="st-primary-btn" 
+                    style={{ background: directBalanceType === "income" ? "#00897B" : "#D9534F" }} 
+                    onClick={submitDirectBalance}
+                  >
+                    <Check size={18} /> {directBalanceType === "income" ? "אשר והוסף לסכום הכללי" : "אשר והפחת מהסכום הכללי"}
+                  </button>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setDirectBalanceModalOpen(false)}>
+                    ביטול
                   </button>
                 </div>
               </>
