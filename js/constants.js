@@ -1,9 +1,9 @@
 const HE_MONTHS = ["ינואר","פברואר","מרץ","אפריל","מאי","יוני","יולי","אוגוסט","ספטמבר","אוקטובר","נובמבר","דצמבר"];
 const HE_MONTHS_SHORT = ["ינו","פבר","מרץ","אפר","מאי","יונ","יול","אוג","ספט","אוק","נוב","דצמ"];
 const HE_DAYS = ["א","ב","ג","ד","ה","ו","ש"];
-const JOB_COLORS = ["#E8952E", "#4C7A92", "#8A6D3B", "#7B8B4E", "#B0577D", "#5C6BC0", "#00897B"];
+const JOB_COLORS = ["#1435A9", "#F59E0B", "#059669", "#7C3AED", "#2563EB", "#D97706", "#0D9488"];
 const GOAL_ICONS = ["🎯", "✈️", "🚗", "🏠", "💻", "🛡️", "🎁", "🎓", "💰", "💍", "🏖️", "🎮", "🛵", "⛺"];
-const GOAL_COLORS = ["#E8952E", "#4C7A92", "#00897B", "#B0577D", "#5C6BC0", "#D9534F"];
+const GOAL_COLORS = ["#1435A9", "#F59E0B", "#059669", "#7C3AED", "#2563EB", "#D9534F"];
 
 function pad(n) { return String(n).padStart(2, "0"); }
 
@@ -72,7 +72,7 @@ function getExpiryStatus(expiryDate) {
       } else if (diffDays === 0) {
         return { status: "today", label: "⚠️ פג היום!", color: "#D9534F", days: 0 };
       } else if (diffDays <= 30) {
-        return { status: "expiring_soon", label: `⚠️ פג בעוד ${diffDays} ימים`, color: "#E8952E", days: diffDays };
+        return { status: "expiring_soon", label: `⚠️ פג בעוד ${diffDays} ימים`, color: "#F59E0B", days: diffDays };
       } else {
         return { status: "valid", label: `בתוקף (${expiryDate.split('-').reverse().join('/')})`, color: "#00897B", days: diffDays };
       }
@@ -91,7 +91,7 @@ function getDebtDueStatus(dueDate) {
         return { status: "today", label: "יעד היום", color: "#D9534F", days: 0 };
       }
       if (diffDays <= 3) {
-        return { status: "soon", label: `יעד בעוד ${diffDays} ימים`, color: "#E8952E", days: diffDays };
+        return { status: "soon", label: `יעד בעוד ${diffDays} ימים`, color: "#F59E0B", days: diffDays };
       }
       return { status: "ok", label: `יעד: ${dueDate.split("-").reverse().join("/")}`, color: "#00897B", days: diffDays };
     }
@@ -262,7 +262,7 @@ const emptySavingsGoalForm = () => ({
       targetAmount: "",
       currentAmount: "0",
       icon: "🎯",
-      color: "#E8952E",
+      color: "#1435A9",
       targetDate: "",
       notes: ""
     });

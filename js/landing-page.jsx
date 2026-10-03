@@ -22,7 +22,7 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
       }, [savingsGoals]);
 
       return (
-        <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", padding: "0 12px", background: darkMode ? "#141619" : "#F2EFE9" }}>
+        <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", padding: "0 12px", background: darkMode ? "#0A0F1D" : "#F0F4F8" }}>
           <div style={{ width: "100%", maxWidth: 480, minHeight: "100vh", display: "flex", flexDirection: "column", padding: "20px 8px 40px" }}>
             
             {/* Top Bar */}
@@ -30,8 +30,8 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <img src="logo.png" alt="PFH Logo" style={{ width: 42, height: 42, borderRadius: 12, objectFit: "contain" }} />
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: 18, color: darkMode ? '#E4E5E9' : '#1E2430', lineHeight: 1.2 }}>המרכז הפיננסי</div>
-                  <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>ניהול משכורות, חסכונות וחובות</div>
+                  <div style={{ fontWeight: 800, fontSize: 18, color: darkMode ? '#F8FAFC' : '#0F172A', lineHeight: 1.2 }}>המרכז הפיננסי</div>
+                  <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B' }}>ניהול משכורות, חסכונות וחובות</div>
                 </div>
               </div>
               <button 
@@ -47,44 +47,44 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
 
             {/* Quick Hero Banner */}
             <div style={{
-              background: darkMode ? "linear-gradient(135deg, #2A251B 0%, #1F2024 100%)" : "linear-gradient(135deg, #FFF6E4 0%, #F8E8C9 100%)",
-              border: `1.5px solid ${darkMode ? '#4A3F28' : '#F2DFA8'}`,
+              background: darkMode ? "linear-gradient(135deg, #0F1E3D 0%, #172B54 100%)" : "linear-gradient(135deg, #EEF4FF 0%, #E0EDFF 100%)",
+              border: `1.5px solid ${darkMode ? '#254179' : '#BFDBFE'}`,
               borderRadius: 22,
               padding: "22px 20px",
               marginBottom: 28,
               position: "relative",
               overflow: "hidden"
             }}>
-              <div style={{ position: "absolute", top: -20, left: -20, width: 100, height: 100, background: "rgba(232,149,46,0.12)", borderRadius: "50%", pointerEvents: "none" }} />
+              <div style={{ position: "absolute", top: -20, left: -20, width: 100, height: 100, background: "rgba(20,53,169,0.12)", borderRadius: "50%", pointerEvents: "none" }} />
               
               <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}>
                 <img src="logo.png" alt="PFH Logo" style={{ width: 120, height: 120, objectFit: "contain", filter: darkMode ? 'brightness(1.1)' : 'none' }} />
               </div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: darkMode ? '#E8C567' : '#8A6D3B', marginBottom: 4, textAlign: 'center' }}>ברוכים הבאים</div>
-              <h1 style={{ margin: "0 0 12px 0", fontSize: 24, fontWeight: 900, color: darkMode ? '#FFFFFF' : '#1E2430', letterSpacing: "-0.5px", textAlign: 'center' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: darkMode ? '#93C5FD' : '#1E40AF', marginBottom: 4, textAlign: 'center' }}>ברוכים הבאים</div>
+              <h1 style={{ margin: "0 0 12px 0", fontSize: 24, fontWeight: 900, color: darkMode ? '#FFFFFF' : '#0F172A', letterSpacing: "-0.5px", textAlign: 'center' }}>
                 מה תרצה לנהל היום?
               </h1>
-              <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#A5A9B2' : '#6B7280', lineHeight: 1.5, textAlign: 'center' }}>
+              <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#CBD5E1' : '#475569', lineHeight: 1.5, textAlign: 'center' }}>
                 בחר באחת המערכות למעקב מסודר אחר שעות העבודה, המשכורות, החסכונות והכסף האישי שלך.
               </p>
 
               {/* Quick glance metrics */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 18, paddingTop: 16, borderTop: `1px dashed ${darkMode ? '#5A4D2E' : '#E9CE87'}` }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 18, paddingTop: 16, borderTop: `1px dashed ${darkMode ? '#254179' : '#C7D8FD'}` }}>
                 <div>
-                  <div style={{ fontSize: 11, color: darkMode ? '#C4A254' : '#8A6D3B' }}>משכורת החודש</div>
-                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#E8C567' : '#5C4319' }}>
+                  <div style={{ fontSize: 11, color: darkMode ? '#93C5FD' : '#1E40AF' }}>משכורת החודש</div>
+                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#FBBF24' : '#0D2C8A' }}>
                     {fmtMoney(monthlyEarnings)}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: darkMode ? '#C4A254' : '#8A6D3B' }}>חובות לאנשים</div>
-                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: totalOwedByMe > 0 ? "#D9534F" : (darkMode ? '#E8C567' : '#5C4319') }}>
+                  <div style={{ fontSize: 11, color: darkMode ? '#93C5FD' : '#1E40AF' }}>חובות לאנשים</div>
+                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: totalOwedByMe > 0 ? "#D9534F" : (darkMode ? '#FBBF24' : '#0D2C8A') }}>
                     {fmtMoney(totalOwedByMe)}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: darkMode ? '#C4A254' : '#8A6D3B' }}>בתוך קופות חיסכון</div>
-                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#00897B" }}>
+                  <div style={{ fontSize: 11, color: darkMode ? '#93C5FD' : '#1E40AF' }}>בתוך קופות חיסכון</div>
+                  <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#34D399' : '#059669' }}>
                     {fmtMoney(totalSavings)}
                   </div>
                 </div>
@@ -99,8 +99,8 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                 onClick={() => onNavigate("salaries")}
                 className="st-landing-card"
                 style={{
-                  background: darkMode ? "#25262B" : "#FFFFFF",
-                  border: `2px solid ${darkMode ? '#3A3B40' : '#EEE9DE'}`,
+                  background: darkMode ? "#111827" : "#FFFFFF",
+                  border: `2px solid ${darkMode ? '#1E293B' : '#E2E8F0'}`,
                   borderRadius: 20,
                   padding: "22px 20px",
                   cursor: "pointer",
@@ -113,24 +113,24 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div style={{ width: 46, height: 46, borderRadius: 14, background: "rgba(232,149,46,0.15)", color: "#E8952E", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 14, background: "rgba(20,53,169,0.12)", color: "#1435A9", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <Briefcase size={24} />
                     </div>
                     <div>
-                      <div style={{ fontSize: 19, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                      <div style={{ fontSize: 19, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                         ניהול משכורות
                       </div>
-                      <div style={{ fontSize: 12.5, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                      <div style={{ fontSize: 12.5, color: darkMode ? '#94A3B8' : '#64748B' }}>
                         יומן משמרות, שעות ותעריפים
                       </div>
                     </div>
                   </div>
-                  <div style={{ width: 32, height: 32, borderRadius: "50%", background: darkMode ? '#333438' : '#F7F4EE', display: "flex", alignItems: "center", justifyContent: "center", color: "#E8952E" }}>
+                  <div style={{ width: 32, height: 32, borderRadius: "50%", background: darkMode ? '#1E293B' : '#F1F5F9', display: "flex", alignItems: "center", justifyContent: "center", color: "#1435A9" }}>
                     <ArrowLeft size={18} />
                   </div>
                 </div>
 
-                <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#A5A9B2' : '#6B7280', lineHeight: 1.5 }}>
+                <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#94A3B8' : '#64748B', lineHeight: 1.5 }}>
                   מעקב מלא אחר משמרות עבודה, חישוב שכר שעות ונסיעות אוטומטי, טיימר חי, לוח שנה חודשי וייצוא דוחות PDF למעסיק.
                 </p>
 
@@ -147,8 +147,8 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                 onClick={() => onNavigate("finances")}
                 className="st-landing-card"
                 style={{
-                  background: darkMode ? "#25262B" : "#FFFFFF",
-                  border: `2px solid ${darkMode ? '#3A3B40' : '#EEE9DE'}`,
+                  background: darkMode ? "#111827" : "#FFFFFF",
+                  border: `2px solid ${darkMode ? '#1E293B' : '#E2E8F0'}`,
                   borderRadius: 20,
                   padding: "22px 20px",
                   cursor: "pointer",
@@ -161,39 +161,39 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div style={{ width: 46, height: 46, borderRadius: 14, background: "rgba(76,122,146,0.15)", color: "#4C7A92", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 14, background: "rgba(245,158,11,0.15)", color: "#D97706", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <Wallet size={24} />
                     </div>
                     <div>
-                      <div style={{ fontSize: 19, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                      <div style={{ fontSize: 19, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                         ניהול כספים
                       </div>
-                      <div style={{ fontSize: 12.5, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                      <div style={{ fontSize: 12.5, color: darkMode ? '#94A3B8' : '#64748B' }}>
                         חובות, קופות חיסכון, יתרות ותנועות
                       </div>
                     </div>
                   </div>
-                  <div style={{ width: 32, height: 32, borderRadius: "50%", background: darkMode ? '#333438' : '#F7F4EE', display: "flex", alignItems: "center", justifyContent: "center", color: "#4C7A92" }}>
+                  <div style={{ width: 32, height: 32, borderRadius: "50%", background: darkMode ? '#1E293B' : '#F1F5F9', display: "flex", alignItems: "center", justifyContent: "center", color: "#D97706" }}>
                     <ArrowLeft size={18} />
                   </div>
                 </div>
 
-                <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#A5A9B2' : '#6B7280', lineHeight: 1.5 }}>
+                <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#94A3B8' : '#64748B', lineHeight: 1.5 }}>
                   ניהול כל הכספים האישיים שלך: רישום חובות לאנשים עם הערות ושיתוף WhatsApp, קופות חיסכון עם יעדים גרפיים, חשבונות והוצאות.
                 </p>
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                  <span className="st-tag" style={{ color: "#4C7A92" }}>🤝 חובות והלוואות</span>
+                  <span className="st-tag" style={{ color: "#1435A9" }}>🤝 חובות והלוואות</span>
                   <span className="st-tag" style={{ color: "#25D366" }}>💬 שיתוף WhatsApp</span>
-                  <span className="st-tag" style={{ color: "#E8952E" }}>🎯 קופות חיסכון</span>
-                  <span className="st-tag" style={{ color: "#00897B" }}>🏦 יתרות ושווי</span>
+                  <span className="st-tag" style={{ color: "#D97706" }}>🎯 קופות חיסכון</span>
+                  <span className="st-tag" style={{ color: "#059669" }}>🏦 יתרות ושווי</span>
                 </div>
               </div>
 
             </div>
 
             {/* Footer info */}
-            <div style={{ textAlign: "center", marginTop: 32, fontSize: 12, color: darkMode ? '#6B7280' : '#B8BCC4' }}>
+            <div style={{ textAlign: "center", marginTop: 32, fontSize: 12, color: darkMode ? '#64748B' : '#94A3B8' }}>
               הנתונים נשמרים מקומית באופן מאובטח במכשיר שלך
             </div>
 

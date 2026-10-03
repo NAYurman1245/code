@@ -100,7 +100,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               setSavingsGoals(loadedGoals.map((g, idx) => ({ ...g, id: g.id || `goal_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}` })));
             } else {
               setSavingsGoals([
-                { id: "sg1", name: "חופשה בחו״ל", targetAmount: 8000, currentAmount: 3500, icon: "✈️", color: "#E8952E", targetDate: "2026-10-01", notes: "כרטיסי טיסה ומלון" },
+                { id: "sg1", name: "חופשה בחו״ל", targetAmount: 8000, currentAmount: 3500, icon: "✈️", color: "#1435A9", targetDate: "2026-10-01", notes: "כרטיסי טיסה ומלון" },
                 { id: "sg2", name: "קרן ביטחון", targetAmount: 15000, currentAmount: 9000, icon: "🛡️", color: "#00897B", targetDate: "", notes: "חיסכון לביטחון אישי" }
               ]);
             }
@@ -556,7 +556,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
           targetAmount: Number(savingsForm.targetAmount) || 0,
           currentAmount: Number(savingsForm.currentAmount) || 0,
           icon: savingsForm.icon || "🎯",
-          color: savingsForm.color || "#E8952E"
+          color: savingsForm.color || "#1435A9"
         };
 
         if (savingsForm.id) {
@@ -803,7 +803,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               </button>
 
               <div style={st.brandRow}>
-                <div style={{ ...st.brandDot, background: "#4C7A92" }} />
+                <div style={{ ...st.brandDot, background: "#1435A9" }} />
                 <span style={st.brandText}>ניהול כספים</span>
               </div>
 
@@ -835,18 +835,18 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               {/* Financial KPI Overview Card */}
               <div style={{
                 ...st.earningsCard,
-                background: darkMode ? "linear-gradient(135deg, #1B2930 0%, #203642 100%)" : "linear-gradient(135deg, #E6F3F8 0%, #D0E7F0 100%)",
-                borderColor: darkMode ? "#2A4B5C" : "#B8DCE8"
+                background: darkMode ? "linear-gradient(135deg, #0F1E3D 0%, #172B54 100%)" : "linear-gradient(135deg, #EEF4FF 0%, #E0EDFF 100%)",
+                borderColor: darkMode ? "#254179" : "#BFDBFE"
               }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
                   <div>
-                    <div style={{ fontSize: 12.5, color: darkMode ? '#8EBDD0' : '#356377', fontWeight: 600 }}>שווי כספי נטו (סכום כללי)</div>
-                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 32, fontWeight: 800, color: netWorth >= 0 ? (darkMode ? '#B5E2F2' : '#1D4556') : "#D9534F" }}>
+                    <div style={{ fontSize: 12.5, color: darkMode ? '#93C5FD' : '#1E40AF', fontWeight: 600 }}>שווי כספי נטו (סכום כללי)</div>
+                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 32, fontWeight: 800, color: netWorth >= 0 ? (darkMode ? '#FBBF24' : '#0D2C8A') : "#D9534F" }}>
                       {fmtMoney(netWorth)}
                     </div>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                    <div style={{ background: darkMode ? 'rgba(76,122,146,0.3)' : '#FFFFFF', padding: "5px 10px", borderRadius: 12, fontSize: 11.5, fontWeight: 700, color: darkMode ? '#8EBDD0' : '#356377' }}>
+                    <div style={{ background: darkMode ? 'rgba(20,53,169,0.3)' : '#FFFFFF', padding: "5px 10px", borderRadius: 12, fontSize: 11.5, fontWeight: 700, color: darkMode ? '#93C5FD' : '#1435A9' }}>
                       יתרה כוללת
                     </div>
                     <button
@@ -871,7 +871,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, borderTop: `1px dashed ${darkMode ? '#2A4B5C' : '#B8DCE8'}`, paddingTop: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, borderTop: `1px dashed ${darkMode ? '#254179' : '#C7D8FD'}`, paddingTop: 12 }}>
                   <div style={{ background: darkMode ? 'rgba(217,83,79,0.15)' : '#FFF0F0', padding: "8px 10px", borderRadius: 12, border: `1px solid ${darkMode ? '#5C2828' : '#FCD8D8'}` }}>
                     <div style={{ fontSize: 10.5, color: darkMode ? '#F29B9B' : '#C93B3B', fontWeight: 600, display: "flex", alignItems: "center", gap: 3 }}>
                       <ArrowUpRight size={12} /> אני חייב
@@ -890,11 +890,11 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     </div>
                   </div>
 
-                  <div style={{ background: darkMode ? 'rgba(232,149,46,0.15)' : '#FFF8EB', padding: "8px 10px", borderRadius: 12, border: `1px solid ${darkMode ? '#66451B' : '#FCE2B6'}` }}>
-                    <div style={{ fontSize: 10.5, color: darkMode ? '#E8C567' : '#B87214', fontWeight: 600, display: "flex", alignItems: "center", gap: 3 }}>
+                  <div style={{ background: darkMode ? 'rgba(245,158,11,0.15)' : '#FFFBEB', padding: "8px 10px", borderRadius: 12, border: `1px solid ${darkMode ? '#78350F' : '#FDE68A'}` }}>
+                    <div style={{ fontSize: 10.5, color: darkMode ? '#FBBF24' : '#D97706', fontWeight: 600, display: "flex", alignItems: "center", gap: 3 }}>
                       <Target size={12} /> קופות חיסכון
                     </div>
-                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: "#E8952E", marginTop: 2 }}>
+                    <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#FBBF24' : '#D97706', marginTop: 2 }}>
                       {fmtMoney(totalSavings)}
                     </div>
                   </div>
@@ -905,7 +905,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               <div className="st-scrollrow" style={{ marginBottom: 18 }}>
                 <button
                   className="st-chip"
-                  style={subView === "debts" ? { background: "#4C7A92", color: "#FFFFFF", borderColor: "#4C7A92" } : undefined}
+                  style={subView === "debts" ? { background: "#1435A9", color: "#FFFFFF", borderColor: "#1435A9" } : undefined}
                   onClick={() => setSubView("debts")}
                 >
                   <Users size={15} />
@@ -913,7 +913,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                 </button>
                 <button
                   className="st-chip"
-                  style={subView === "savings" ? { background: "#4C7A92", color: "#FFFFFF", borderColor: "#4C7A92" } : undefined}
+                  style={subView === "savings" ? { background: "#1435A9", color: "#FFFFFF", borderColor: "#1435A9" } : undefined}
                   onClick={() => setSubView("savings")}
                 >
                   <Target size={15} />
@@ -921,7 +921,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                 </button>
                 <button
                   className="st-chip"
-                  style={subView === "accounts" ? { background: "#4C7A92", color: "#FFFFFF", borderColor: "#4C7A92" } : undefined}
+                  style={subView === "accounts" ? { background: "#1435A9", color: "#FFFFFF", borderColor: "#1435A9" } : undefined}
                   onClick={() => setSubView("accounts")}
                 >
                   <CreditCard size={15} />
@@ -929,7 +929,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                 </button>
                 <button
                   className="st-chip"
-                  style={subView === "transactions" ? { background: "#4C7A92", color: "#FFFFFF", borderColor: "#4C7A92" } : undefined}
+                  style={subView === "transactions" ? { background: "#1435A9", color: "#FFFFFF", borderColor: "#1435A9" } : undefined}
                   onClick={() => setSubView("transactions")}
                 >
                   <List size={15} />
@@ -947,7 +947,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     <div style={{ display: "flex", gap: 6 }}>
                       <button 
                         className="st-primary-btn" 
-                        style={{ width: "auto", padding: "8px 10px", fontSize: 13, background: darkMode ? "#2D1A10" : "#FDF0D5", color: "#E8952E", border: "1px solid #E8952E" }}
+                        style={{ width: "auto", padding: "8px 10px", fontSize: 13, background: darkMode ? "rgba(20,53,169,0.2)" : "#EEF4FF", color: darkMode ? "#93C5FD" : "#1435A9", border: "1px solid #1435A9" }}
                         onClick={() => setSplitBillModalOpen(true)}
                       >
                         <Scissors size={16} /> פיצול חשבון

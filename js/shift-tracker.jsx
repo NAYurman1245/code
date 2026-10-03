@@ -792,7 +792,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                                 {jobs.length > 1 && <span style={{ width: 7, height: 7, borderRadius: "50%", background: jobColor(s.jobId), flexShrink: 0 }} />}
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={st.rowDate}>
-                                    {s.isFavorite && <span style={{ marginRight: 6, color: "#E8952E" }}>⭐</span>}
+                                    {s.isFavorite && <span style={{ marginRight: 6, color: "#F59E0B" }}>⭐</span>}
                                     {dateLabel(s.date)}
                                   </div>
                                   <div style={st.rowTime}>
@@ -846,11 +846,11 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                         
                         let bgInfo = "transparent";
                         if (isExam) bgInfo = darkMode ? "rgba(176, 87, 125, 0.2)" : "rgba(176, 87, 125, 0.15)";
-                        else if (info) bgInfo = darkMode ? "#3A2B14" : "#FDECC8";
+                        else if (info) bgInfo = darkMode ? "#172A52" : "#EEF4FF";
                         
-                        let textColor = darkMode ? "#6B7280" : "#B8BCC4";
+                        let textColor = darkMode ? "#64748B" : "#94A3B8";
                         if (isExam) textColor = darkMode ? "#E29BB8" : "#9A3B63";
-                        else if (info) textColor = darkMode ? "#E8952E" : "#5C4319";
+                        else if (info) textColor = darkMode ? "#93C5FD" : "#1435A9";
 
                         return (
                           <div
@@ -859,7 +859,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                             onClick={() => (info || hasEvent) && setSelectedDay(isSelected ? null : iso)}
                             style={{
                               background: bgInfo,
-                              borderColor: isSelected ? (isExam ? "#B0577D" : "#E8952E") : "transparent",
+                              borderColor: isSelected ? (isExam ? "#B0577D" : "#1435A9") : "transparent",
                               cursor: (info || hasEvent) ? "pointer" : "default",
                             }}
                           >
@@ -950,7 +950,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                     <button className="st-export-btn" onClick={exportShiftsToCSV}>
                       <Download size={16} /> ייצוא משמרות ל-CSV
                     </button>
-                    <label className="st-export-btn" style={{ cursor: "pointer", background: darkMode ? "#3D3220" : "#FFF6E4", color: "#E8952E", border: `1.5px solid #E8952E`, justifyContent: "center" }}>
+                    <label className="st-export-btn" style={{ cursor: "pointer", background: darkMode ? "rgba(20,53,169,0.2)" : "#EEF4FF", color: darkMode ? "#93C5FD" : "#1435A9", border: `1.5px solid #1435A9`, justifyContent: "center" }}>
                       <Upload size={16} /> יבוא משמרות מ-CSV
                       <input type="file" accept=".csv" onChange={importShiftsFromCSV} style={{ display: "none" }} />
                     </label>
@@ -1037,16 +1037,16 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
 
               <div style={st.footer}>
                 <Coins size={14} color={darkMode ? "#8B8F96" : "#9AA1AC"} />
-                <span>סה״כ מכל הזמנים: <b style={{ color: "#E8952E" }}>{fmtMoney(allTimeTotals.pay)}</b> · {allTimeTotals.count} משמרות</span>
+                <span>סה״כ מכל הזמנים: <b style={{ color: darkMode ? '#FBBF24' : '#1435A9' }}>{fmtMoney(allTimeTotals.pay)}</b> · {allTimeTotals.count} משמרות</span>
               </div>
               <div style={{ height: 120 }} />
             </div>
 
             {/* Cross-page navigation */}
-            <div style={{ ...st.bottomNav, borderBottom: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}`, borderTop: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+            <div style={{ ...st.bottomNav, borderBottom: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}`, borderTop: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}` }}>
               <button 
                 className="st-tab" 
-                style={{ color: "#E8952E", fontWeight: 700 }}
+                style={{ color: darkMode ? "#93C5FD" : "#1435A9", fontWeight: 700 }}
                 onClick={() => onBackToHome("finances")}
               >
                 <Coins size={20} />
@@ -1063,19 +1063,19 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
             </div>
 
             <div style={st.bottomNav}>
-              <button className="st-tab" style={{ color: view === "list" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("list")}>
+              <button className="st-tab" style={{ color: view === "list" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("list")}>
                 <List size={19} />רשימה
               </button>
-              <button className="st-tab" style={{ color: view === "calendar" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("calendar")}>
+              <button className="st-tab" style={{ color: view === "calendar" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("calendar")}>
                 <Calendar size={19} />לוח שנה
               </button>
-              <button className="st-tab" style={{ color: view === "weekly" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("weekly")}>
+              <button className="st-tab" style={{ color: view === "weekly" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("weekly")}>
                 <TrendingUp size={19} />שבועי
               </button>
-              <button className="st-tab" style={{ color: view === "favorites" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("favorites")}>
+              <button className="st-tab" style={{ color: view === "favorites" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("favorites")}>
                 <Heart size={19} />אהובות
               </button>
-              <button className="st-tab" style={{ color: view === "stats" ? "#E8952E" : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("stats")}>
+              <button className="st-tab" style={{ color: view === "stats" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("stats")}>
                 <BarChart3 size={19} />סטטיסטיקה
               </button>
             </div>
@@ -1248,7 +1248,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                     <button className="st-export-btn" onClick={exportShiftsToCSV} style={{ marginTop: 8 }}>
                       <Download size={16} /> ייצוא כל המשמרות ל-CSV
                     </button>
-                    <label className="st-export-btn" style={{ cursor: "pointer", marginTop: 8, background: darkMode ? "#3D3220" : "#FFF6E4", color: "#E8952E", border: `1.5px solid #E8952E`, justifyContent: "center", marginBottom: 0 }}>
+                    <label className="st-export-btn" style={{ cursor: "pointer", marginTop: 8, background: darkMode ? "rgba(20,53,169,0.2)" : "#EEF4FF", color: darkMode ? "#93C5FD" : "#1435A9", border: `1.5px solid #1435A9`, justifyContent: "center", marginBottom: 0 }}>
                       <Upload size={16} /> יבוא משמרות מ-CSV
                       <input type="file" accept=".csv" onChange={importShiftsFromCSV} style={{ display: "none" }} />
                     </label>

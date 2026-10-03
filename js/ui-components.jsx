@@ -121,7 +121,7 @@ function SwipeableRow({ children, onDelete, dark }) {
             onTouchEnd={handleTouchEnd}
             style={{
               position: "relative",
-              background: dark ? "#25262B" : "#FDFBF7",
+              background: dark ? "#111827" : "#FFFFFF",
               transform: `translateX(${offset}px)`,
               transition: isDragging ? "none" : "transform 0.2s ease",
               zIndex: 2,
@@ -137,8 +137,8 @@ function SwipeableRow({ children, onDelete, dark }) {
 function SimpleBarChart({ data, dark }) {
       const maxPay = Math.max(...data.map(d => d.pay), 1);
       const chartHeight = 150;
-      const labelColor = dark ? "#8B8F96" : "#9AA1AC";
-      const borderColor = dark ? "#333438" : "#EEE9DE";
+      const labelColor = dark ? "#94A3B8" : "#64748B";
+      const borderColor = dark ? "#1E293B" : "#E2E8F0";
       return (
         <div style={{ width: "100%", height: "200px", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
           <div style={{ display: "flex", alignItems: "flex-end", justifyWait: "space-between", height: `${chartHeight}px`, gap: "12px", padding: "0 8px" }}>
@@ -152,7 +152,7 @@ function SimpleBarChart({ data, dark }) {
                       width: "100%", 
                       maxWidth: "34px", 
                       height: `${Math.max(heightPct, 2)}%`, 
-                      backgroundColor: "#E8952E", 
+                      backgroundColor: "#1435A9", 
                       borderRadius: "6px 6px 0 0",
                       transition: "height 0.3s ease"
                     }} 
@@ -193,40 +193,40 @@ function LiveTimerWidget({ liveShift, darkMode, stopLiveShift, navigateToSalarie
 
       return (
         <div style={{
-          background: darkMode ? "linear-gradient(135deg, #2D1A10 0%, #3D2214 100%)" : "linear-gradient(135deg, #FFF1E0 0%, #FDE0C3 100%)",
-          border: `1.5px solid ${darkMode ? '#703B1F' : '#F0CCA0'}`,
+          background: darkMode ? "linear-gradient(135deg, #0F1E3D 0%, #172B54 100%)" : "linear-gradient(135deg, #EEF4FF 0%, #E0EDFF 100%)",
+          border: `1.5px solid ${darkMode ? '#254179' : '#BFDBFE'}`,
           borderRadius: 20,
           padding: "16px 20px",
           marginBottom: 24,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          boxShadow: darkMode ? "0 4px 12px rgba(0,0,0,0.3)" : "0 4px 12px rgba(232,149,46,0.15)",
+          boxShadow: darkMode ? "0 4px 12px rgba(0,0,0,0.3)" : "0 4px 12px rgba(20,53,169,0.12)",
           cursor: navigateToSalaries ? "pointer" : "default"
         }}
         onClick={() => navigateToSalaries && navigateToSalaries("salaries")}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <div style={{
-              width: 44, height: 44, borderRadius: "50%", background: "#E8952E",
+              width: 44, height: 44, borderRadius: "50%", background: "#1435A9",
               display: "flex", alignItems: "center", justifyContent: "center", color: "#FFF",
-              boxShadow: "0 0 15px rgba(232,149,46,0.5)",
+              boxShadow: "0 0 15px rgba(20,53,169,0.4)",
               animation: "pulse 2s infinite"
             }}>
               <Clock size={22} />
             </div>
             <div>
-              <div style={{ fontSize: 13, color: darkMode ? '#F2CE8A' : '#945814', fontWeight: 600, marginBottom: 2 }}>
+              <div style={{ fontSize: 13, color: darkMode ? '#93C5FD' : '#1E40AF', fontWeight: 600, marginBottom: 2 }}>
                 🟢 משמרת פעילה
               </div>
-              <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 20, fontWeight: 800, color: darkMode ? '#FFF' : '#1E2430' }}>
+              <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 20, fontWeight: 800, color: darkMode ? '#FFF' : '#0F172A' }}>
                 {timeStr}
               </div>
             </div>
           </div>
           <div style={{ textAlign: "left" }}>
-            <div style={{ fontSize: 12, color: darkMode ? '#F2CE8A' : '#945814', marginBottom: 2 }}>רווח נצבר</div>
-            <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 22, fontWeight: 900, color: "#E8952E" }}>
+            <div style={{ fontSize: 12, color: darkMode ? '#93C5FD' : '#1E40AF', marginBottom: 2 }}>רווח נצבר</div>
+            <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 22, fontWeight: 900, color: darkMode ? '#FBBF24' : '#0D2C8A' }}>
               ₪{earned.toFixed(2)}
             </div>
           </div>
