@@ -1,5 +1,5 @@
 function App() {
-      const [currentPage, setCurrentPage] = useState("landing"); // 'landing' | 'salaries' | 'finances'
+      const [currentPage, setCurrentPage] = useState("landing"); // 'landing' | 'salaries' | 'finances' | 'portfolio'
       const [darkMode, setDarkMode] = useState(false);
       const [shifts, setShifts] = useState([]);
       const [debts, setDebts] = useState([]);
@@ -87,20 +87,23 @@ function App() {
               background: #1435A9; color: #FFFFFF; border: none; border-radius: 50%; width: 56px; height: 56px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
               box-shadow: 0 8px 20px rgba(20,53,169,0.35); transition: transform .15s ease;
+              z-index: 25;
             }
             .st-fab:active { transform: scale(0.94); }
             .st-fab-timer {
-              position: absolute; bottom: 142px; left: 20px;
+              position: absolute; bottom: 188px; left: 20px;
               background: #F59E0B; color: #FFFFFF; border: none; border-radius: 50%; width: 44px; height: 44px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
               box-shadow: 0 4px 12px rgba(245,158,11,0.4); transition: transform .15s ease;
+              z-index: 25;
             }
             .st-fab-timer:active { transform: scale(0.94); }
             .st-fab-stop {
               background: #D9534F; color: #FFFFFF; border: none; border-radius: 50%; width: 56px; height: 56px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
               box-shadow: 0 8px 20px rgba(217,83,79,0.4); transition: transform .15s ease;
-              animation: st-pulse 2s infinite; position: absolute; bottom: 76px; left: 20px;
+              animation: st-pulse 2s infinite; position: absolute; bottom: 124px; left: 20px;
+              z-index: 25;
             }
             @keyframes st-pulse {
               0% { box-shadow: 0 0 0 0 rgba(217,83,79, 0.7); }
@@ -244,6 +247,14 @@ function App() {
             <FinanceTracker 
               onBackToHome={(dest) => setCurrentPage(typeof dest === "string" ? dest : "landing")} 
               darkMode={darkMode} 
+              setDarkMode={setDarkMode}
+            />
+          )}
+
+          {currentPage === "portfolio" && (
+            <PortfolioTrackerPage
+              onBackToHome={(dest) => setCurrentPage(typeof dest === "string" ? dest : "landing")}
+              darkMode={darkMode}
               setDarkMode={setDarkMode}
             />
           )}

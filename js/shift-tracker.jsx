@@ -1039,11 +1039,11 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                 <Coins size={14} color={darkMode ? "#8B8F96" : "#9AA1AC"} />
                 <span>סה״כ מכל הזמנים: <b style={{ color: darkMode ? '#FBBF24' : '#1435A9' }}>{fmtMoney(allTimeTotals.pay)}</b> · {allTimeTotals.count} משמרות</span>
               </div>
-              <div style={{ height: 120 }} />
+              <div style={{ height: 180 }} />
             </div>
 
             {/* Cross-page navigation */}
-            <div style={{ ...st.bottomNav, borderBottom: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}`, borderTop: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}` }}>
+            <div style={{ ...st.bottomNav, bottom: 49, borderBottom: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}`, borderTop: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}` }}>
               <button 
                 className="st-tab" 
                 style={{ color: darkMode ? "#93C5FD" : "#1435A9", fontWeight: 700 }}
@@ -1081,15 +1081,15 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
             </div>
 
             {liveShift ? (
-              <button className="st-fab-stop" onClick={stopLiveShift}>
+              <button className="st-fab-stop" style={{ position: "absolute", bottom: 124, left: 20, zIndex: 25 }} onClick={stopLiveShift}>
                 <Square size={22} fill="currentColor" />
               </button>
             ) : (
               <>
-                <button className="st-fab-timer" onClick={startLiveShift} title="התחל משמרת חיה">
+                <button className="st-fab-timer" style={{ position: "absolute", bottom: 188, left: 20, zIndex: 25 }} onClick={startLiveShift} title="התחל משמרת חיה">
                   <Play size={18} fill="currentColor" />
                 </button>
-                <button className="st-fab" style={{ position: "absolute", bottom: 76, left: 20 }} onClick={openAddSheet}>
+                <button className="st-fab" style={{ position: "absolute", bottom: 124, left: 20, zIndex: 25 }} onClick={openAddSheet}>
                   <Plus size={26} />
                 </button>
               </>

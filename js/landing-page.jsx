@@ -21,6 +21,38 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
         return (savingsGoals || []).reduce((sum, g) => sum + (Number(g.currentAmount) || 0), 0);
       }, [savingsGoals]);
 
+      // Portfolio KPIs (read directly from localStorage for landing page summary)
+      const portfolioKPI = useMemo(() => {
+        try {
+          const raw = localStorage.getItem("portfolio-tracker:holdings");
+          if (!raw) return null;
+          const holdings = JSON.parse(raw);
+          if (!holdings.length) return null;
+          let totalValue = 0, totalCost = 0, totalPL = 0, totalDaily = 0;
+          for (const h of holdings) {
+            const qty = Number(h.quantity) || 0;
+            const buyPrice = Number(h.buyPrice) || 0;
+            const curPrice = Number(h.currentPrice) || buyPrice;
+            const prevClose = Number(h.prevClose) || curPrice;
+            const fees = Number(h.fees) || 0;
+            const cost = qty * buyPrice + fees;
+            const val  = qty * curPrice;
+            totalValue += val;
+            totalCost  += cost;
+            totalPL    += (val - cost);
+            totalDaily += qty * (curPrice - prevClose);
+          }
+          const plPct = totalCost > 0 ? (totalPL / totalCost) * 100 : 0;
+          return { totalValue, totalPL, plPct, totalDaily, count: holdings.length };
+        } catch { return null; }
+      }, []);
+
+      const fmtUSDShort = (n) => {
+        const v = Number(n || 0);
+        if (Math.abs(v) >= 1000) return (v >= 0 ? "+$" : "-$") + (Math.abs(v)/1000).toFixed(1) + "K";
+        return (v >= 0 ? "$" : "-$") + Math.abs(v).toFixed(0);
+      };
+
       return (
         <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", padding: "0 12px", background: darkMode ? "#0A0F1D" : "#F0F4F8" }}>
           <div style={{ width: "100%", maxWidth: 480, minHeight: "100vh", display: "flex", flexDirection: "column", padding: "20px 8px 40px" }}>
@@ -187,6 +219,78 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                   <span className="st-tag" style={{ color: "#25D366" }}>💬 שיתוף WhatsApp</span>
                   <span className="st-tag" style={{ color: "#D97706" }}>🎯 קופות חיסכון</span>
                   <span className="st-tag" style={{ color: "#059669" }}>🏦 יתרות ושווי</span>
+                </div>
+              </div>
+
+              {/* BUTTON 3: ניהול תיק השקעות */}
+              <div 
+                onClick={() => onNavigate("portfolio")}
+                className="st-landing-card"
+                style={{
+                  background: darkMode ? "#111827" : "#FFFFFF",
+                  border: `2px solid ${darkMode ? '#1E293B' : '#E2E8F0'}`,
+                  borderRadius: 20,
+                  padding: "22px 20px",
+                  cursor: "pointer",
+                  transition: "all 0.2s ease",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  boxShadow: "0 8px 24px rgba(0,0,0,0.04)"
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 14, background: "rgba(34,197,94,0.15)", color: "#16A34A", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <TrendingUp size={24} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 19, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
+                        תיק השקעות
+                      </div>
+                      <div style={{ fontSize: 12.5, color: darkMode ? '#94A3B8' : '#64748B' }}>
+                        מניות, מחירים ורווחים בזמן אמת
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ width: 32, height: 32, borderRadius: "50%", background: darkMode ? '#1E293B' : '#F1F5F9', display: "flex", alignItems: "center", justifyContent: "center", color: "#16A34A" }}>
+                    <ArrowLeft size={18} />
+                  </div>
+                </div>
+
+                <p style={{ margin: 0, fontSize: 13.5, color: darkMode ? '#94A3B8' : '#64748B', lineHeight: 1.5 }}>
+                  מעקב אחר אחזקות מניות עם עדכוני מחיר אוטומטיים, חישוב רווח/הפסד, גרף פיזור, וייצוא דוחות CSV ו-PDF.
+                </p>
+
+                {/* Portfolio mini-KPI strip (shown only if holdings exist) */}
+                {portfolioKPI && (
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, paddingTop: 10, borderTop: `1px dashed ${darkMode ? '#1E293B' : '#E2E8F0'}` }}>
+                    <div>
+                      <div style={{ fontSize: 10, color: darkMode ? '#94A3B8' : '#64748B' }}>שווי תיק</div>
+                      <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 13, color: darkMode ? '#34D399' : '#16A34A' }}>
+                        ${Math.round(portfolioKPI.totalValue).toLocaleString()}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: darkMode ? '#94A3B8' : '#64748B' }}>רווח/הפסד</div>
+                      <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 13, color: portfolioKPI.totalPL >= 0 ? "#22C55E" : "#EF4444" }}>
+                        {portfolioKPI.totalPL >= 0 ? "▲" : "▼"} {fmtUSDShort(portfolioKPI.totalPL)}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10, color: darkMode ? '#94A3B8' : '#64748B' }}>מניות</div>
+                      <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 13, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
+                        {portfolioKPI.count}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                  <span className="st-tag" style={{ color: "#16A34A" }}>📈 מחירים חיים</span>
+                  <span className="st-tag" style={{ color: "#7C3AED" }}>🥧 גרף פיזור</span>
+                  <span className="st-tag" style={{ color: "#0D9488" }}>📊 ייצוא דוחות</span>
+                  <span className="st-tag" style={{ color: "#1435A9" }}>💰 ר/ה אוטומטי</span>
                 </div>
               </div>
 
