@@ -8,12 +8,18 @@ const PORTFOLIO_KEY          = "portfolio-tracker:holdings";
 const PORTFOLIO_CACHE_KEY    = "portfolio-tracker:priceCache";
 const PORTFOLIO_API_KEY_K    = "portfolio-tracker:apiKey";
 const PORTFOLIO_API_PROV_K   = "portfolio-tracker:apiProvider";
+const PORTFOLIO_CURRENCY_K   = "portfolio-tracker:displayCurrency"; // "USD" | "ILS"
+const PORTFOLIO_RATE_K       = "portfolio-tracker:usdIlsRate";      // default 3.70
 
-// ---- Helpers ----
-const fmtUSD = (n, digits = 2) => {
+// ---- Currency & Math Helpers ----
+const fmtCur = (n, cur = "USD", digits = 2) => {
   const v = Number(n || 0);
-  return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const sym = cur === "ILS" ? "₪" : "$";
+  return (v < 0 ? `-${sym}` : sym) + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 };
+const fmtUSD = (n, digits = 2) => fmtCur(n, "USD", digits);
+const fmtILS = (n, digits = 2) => fmtCur(n, "ILS", digits);
+
 const fmtPct = (n) => {
   const v = Number(n || 0);
   return (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
@@ -21,6 +27,21 @@ const fmtPct = (n) => {
 const colorOf = (n) => Number(n) >= 0 ? "#22C55E" : "#EF4444";
 const arrowOf  = (n) => Number(n) >= 0 ? "▲" : "▼";
 const uid = () => Math.random().toString(36).slice(2, 10);
+
+// ---- Live Exchange Rate Fetcher (USD/ILS) ----
+async function fetchExchangeRate() {
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(3500) });
+    if (!res.ok) throw new Error("API error");
+    const json = await res.json();
+    const rate = Number(json?.rates?.ILS);
+    if (rate && rate > 0) {
+      localStorage.setItem(PORTFOLIO_RATE_K, rate.toFixed(4));
+      return rate;
+    }
+  } catch {}
+  return Number(localStorage.getItem(PORTFOLIO_RATE_K)) || 3.70;
+}
 
 // ---- Cache helpers ----
 const CACHE_TTL_MS = 20 * 60 * 1000; // 20 minutes
@@ -124,32 +145,66 @@ async function fetchQuote(symbol, forceRefresh = false) {
   throw new Error(`לא ניתן היה למשוך מחיר עבור ${upper}`);
 }
 
-// ---- Calculations ----
-function calcHolding(h) {
+// ---- Calculations Engine (multi-currency aware) ----
+function calcHolding(h, displayCur = "USD", rate = 3.70) {
   const qty       = Number(h.quantity) || 0;
   const buyPrice  = Number(h.buyPrice) || 0;
-  const curPrice  = Number(h.currentPrice) || buyPrice;
-  const prevClose = Number(h.prevClose)  || curPrice;
-  const fees      = Number(h.fees)       || 0;
+  const fees      = Number(h.fees) || 0;
+  const buyCur    = h.currency || "USD"; // "USD" | "ILS"
 
-  const costBasis   = qty * buyPrice + fees;
-  const marketValue = qty * curPrice;
+  // Base raw cost in the currency of purchase
+  const rawCost = qty * buyPrice + fees;
+
+  // Convert cost basis to display currency
+  let costBasis = rawCost;
+  if (buyCur === "USD" && displayCur === "ILS") {
+    costBasis = rawCost * rate;
+  } else if (buyCur === "ILS" && displayCur === "USD") {
+    costBasis = rawCost / (rate || 1);
+  }
+
+  // Market price is maintained in USD (international quotes)
+  const curPriceUSD  = Number(h.currentPrice) || (buyCur === "ILS" ? (buyPrice / (rate || 1)) : buyPrice);
+  const prevCloseUSD = Number(h.prevClose) || curPriceUSD;
+
+  // Market value and daily change in display currency
+  let marketValue  = qty * curPriceUSD;
+  let dailyDollar  = qty * (curPriceUSD - prevCloseUSD);
+  let curPriceDisp = curPriceUSD;
+  let buyPriceDisp = (buyCur === displayCur) ? buyPrice : (buyCur === "USD" ? buyPrice * rate : buyPrice / (rate || 1));
+
+  if (displayCur === "ILS") {
+    marketValue  = marketValue * rate;
+    dailyDollar  = dailyDollar * rate;
+    curPriceDisp = curPriceUSD * rate;
+  }
+
   const plDollar    = marketValue - costBasis;
-  const plPercent   = buyPrice > 0 ? ((curPrice - buyPrice) / buyPrice) * 100 : 0;
-  const dailyDollar = qty * (curPrice - prevClose);
-  const dailyPct    = prevClose > 0 ? ((curPrice - prevClose) / prevClose) * 100 : 0;
+  const plPercent   = costBasis > 0 ? (plDollar / costBasis) * 100 : 0;
+  const dailyPct    = prevCloseUSD > 0 ? ((curPriceUSD - prevCloseUSD) / prevCloseUSD) * 100 : 0;
 
-  return { costBasis, marketValue, plDollar, plPercent, dailyDollar, dailyPct };
+  return {
+    costBasis,
+    marketValue,
+    plDollar,
+    plPercent,
+    dailyDollar,
+    dailyPct,
+    curPriceDisp,
+    buyPriceDisp,
+    buyCur,
+    rawCost
+  };
 }
 
-function calcPortfolio(holdings) {
-  let totalValue    = 0, totalCost = 0, totalPL = 0, totalDaily = 0;
+function calcPortfolio(holdings, displayCur = "USD", rate = 3.70) {
+  let totalValue = 0, totalCost = 0, totalPL = 0, totalDaily = 0;
   for (const h of holdings) {
-    const c = calcHolding(h);
-    totalValue   += c.marketValue;
-    totalCost    += c.costBasis;
-    totalPL      += c.plDollar;
-    totalDaily   += c.dailyDollar;
+    const c = calcHolding(h, displayCur, rate);
+    totalValue += c.marketValue;
+    totalCost  += c.costBasis;
+    totalPL    += c.plDollar;
+    totalDaily += c.dailyDollar;
   }
   const totalPLPct    = totalCost > 0 ? (totalPL / totalCost) * 100 : 0;
   const totalDailyPct = (totalValue - totalDaily) > 0 ? (totalDaily / (totalValue - totalDaily)) * 100 : 0;
@@ -177,11 +232,11 @@ function PortfolioToast({ toasts }) {
 }
 
 // ---- Portfolio Summary KPI Cards ----
-function PortfolioSummary({ holdings, darkMode }) {
+function PortfolioSummary({ holdings, darkMode, displayCurrency = "USD", usdIlsRate = 3.70 }) {
   const s = getStyles(darkMode);
   const { totalValue, totalCost, totalPL, totalPLPct, totalDaily, totalDailyPct } = useMemo(
-    () => calcPortfolio(holdings),
-    [holdings]
+    () => calcPortfolio(holdings, displayCurrency, usdIlsRate),
+    [holdings, displayCurrency, usdIlsRate]
   );
 
   const bg     = darkMode ? "linear-gradient(135deg, #0F1E3D 0%, #172B54 100%)" : "linear-gradient(135deg, #EEF4FF 0%, #E0EDFF 100%)";
@@ -197,27 +252,32 @@ function PortfolioSummary({ holdings, darkMode }) {
       {/* Main hero card */}
       <div style={{ background: bg, border: `1.5px solid ${border}`, borderRadius: 22, padding: "20px 20px 16px", marginBottom: 12, position: "relative", overflow: "hidden" }}>
         <div style={{ position: "absolute", top: -20, left: -20, width: 90, height: 90, background: "rgba(20,53,169,0.1)", borderRadius: "50%", pointerEvents: "none" }} />
-        <div style={{ fontSize: 12, color: label, fontWeight: 600, marginBottom: 4 }}>שווי תיק כולל</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+          <div style={{ fontSize: 12, color: label, fontWeight: 600 }}>שווי תיק כולל</div>
+          <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, background: darkMode ? "#1E293B" : "#DBEAFE", color: label, fontWeight: 700 }}>
+            {displayCurrency === "ILS" ? "₪ שקלים" : "$ דולרים"}
+          </span>
+        </div>
         <div style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 34, fontWeight: 800, color: value, lineHeight: 1.1, marginBottom: 14 }}>
-          {fmtUSD(totalValue)}
+          {fmtCur(totalValue, displayCurrency)}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1px 1fr 1px 1fr", gap: 10, alignItems: "center", borderTop: `1px dashed ${div}`, paddingTop: 14 }}>
           <div>
             <div style={{ fontSize: 11, color: label }}>עלות בסיס</div>
-            <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14, color: value }}>{fmtUSD(totalCost)}</div>
+            <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14, color: value }}>{fmtCur(totalCost, displayCurrency)}</div>
           </div>
           <div style={{ width: 1, height: 30, background: div, justifySelf: "center" }} />
           <div>
             <div style={{ fontSize: 11, color: label }}>רווח / הפסד</div>
             <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14, color: colorOf(totalPL) }}>
-              {arrowOf(totalPL)} {fmtUSD(totalPL)} ({fmtPct(totalPLPct)})
+              {arrowOf(totalPL)} {fmtCur(totalPL, displayCurrency)} ({fmtPct(totalPLPct)})
             </div>
           </div>
           <div style={{ width: 1, height: 30, background: div, justifySelf: "center" }} />
           <div>
             <div style={{ fontSize: 11, color: label }}>שינוי יומי</div>
             <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 14, color: colorOf(totalDaily) }}>
-              {arrowOf(totalDaily)} {fmtUSD(totalDaily)} ({fmtPct(totalDailyPct)})
+              {arrowOf(totalDaily)} {fmtCur(totalDaily, displayCurrency)} ({fmtPct(totalDailyPct)})
             </div>
           </div>
         </div>
@@ -240,18 +300,22 @@ function PortfolioSummary({ holdings, darkMode }) {
 }
 
 // ---- Allocation Donut Chart (pure SVG, no external lib) ----
-function PortfolioAllocationChart({ holdings, darkMode }) {
+function PortfolioAllocationChart({ holdings, darkMode, displayCurrency = "USD", usdIlsRate = 3.70 }) {
   const chartData = useMemo(() => {
-    const total = holdings.reduce((s, h) => s + (Number(h.quantity) * Number(h.currentPrice || h.buyPrice)), 0);
+    const total = holdings.reduce((s, h) => {
+      const c = calcHolding(h, displayCurrency, usdIlsRate);
+      return s + c.marketValue;
+    }, 0);
     if (total === 0) return [];
     const colors = ["#1435A9", "#F59E0B", "#22C55E", "#7C3AED", "#EF4444", "#0D9488", "#F97316", "#EC4899", "#6366F1", "#14B8A6"];
     return holdings
       .map((h, i) => {
-        const val = Number(h.quantity) * Number(h.currentPrice || h.buyPrice);
+        const c = calcHolding(h, displayCurrency, usdIlsRate);
+        const val = c.marketValue;
         return { symbol: h.symbol, val, pct: (val / total) * 100, color: colors[i % colors.length] };
       })
       .sort((a, b) => b.val - a.val);
-  }, [holdings]);
+  }, [holdings, displayCurrency, usdIlsRate]);
 
   if (!chartData.length) return null;
 
@@ -293,10 +357,14 @@ function PortfolioAllocationChart({ holdings, darkMode }) {
         {/* Legend */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8, minWidth: 100 }}>
           {chartData.map((d, i) => (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ width: 10, height: 10, borderRadius: 3, background: d.color, flexShrink: 0 }} />
-              <span style={{ fontWeight: 700, fontSize: 13, color: txt, minWidth: 50 }}>{d.symbol}</span>
-              <span style={{ fontSize: 12, color: muted }}>{d.pct.toFixed(1)}%</span>
+            <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ width: 10, height: 10, borderRadius: 3, background: d.color, flexShrink: 0 }} />
+                <span style={{ fontWeight: 700, fontSize: 13, color: txt }}>{d.symbol}</span>
+              </div>
+              <span style={{ fontSize: 12, color: muted, fontFamily: "'Roboto Mono', monospace" }}>
+                {d.pct.toFixed(1)}% <span style={{ fontSize: 11, opacity: 0.8 }}>({fmtCur(d.val, displayCurrency, 0)})</span>
+              </span>
             </div>
           ))}
         </div>
@@ -306,16 +374,17 @@ function PortfolioAllocationChart({ holdings, darkMode }) {
 }
 
 // ---- Add / Edit Stock Modal ----
-function AddStockModal({ onClose, onSave, editHolding, darkMode }) {
+function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency = "USD", usdIlsRate = 3.70 }) {
   const today = todayISO();
   const [form, setForm] = useState({
-    symbol:   editHolding?.symbol   || "",
-    buyDate:  editHolding?.buyDate  || today,
-    quantity: editHolding?.quantity || "",
-    buyPrice: editHolding?.buyPrice || "",
-    fees:     editHolding?.fees     || "",
+    symbol:       editHolding?.symbol       || "",
+    currency:     editHolding?.currency     || defaultCurrency,
+    buyDate:      editHolding?.buyDate      || today,
+    quantity:     editHolding?.quantity     || "",
+    buyPrice:     editHolding?.buyPrice     || "",
+    fees:         editHolding?.fees         || "",
     currentPrice: editHolding?.currentPrice || "",
-    notes:    editHolding?.notes    || ""
+    notes:        editHolding?.notes        || ""
   });
   const [errors, setErrors] = useState({});
 
@@ -337,15 +406,20 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode }) {
 
   const handleSave = () => {
     if (!validate()) return;
+    const cur = form.currency || "USD";
+    const buyPriceNum = Number(form.buyPrice);
+    const fallbackPrice = cur === "ILS" ? (buyPriceNum / (usdIlsRate || 1)) : buyPriceNum;
+
     onSave({
       id:           editHolding?.id || uid(),
       symbol:       form.symbol.trim().toUpperCase(),
+      currency:     cur,
       buyDate:      form.buyDate,
       quantity:     Number(form.quantity),
-      buyPrice:     Number(form.buyPrice),
+      buyPrice:     buyPriceNum,
       fees:         Number(form.fees) || 0,
-      currentPrice: form.currentPrice ? Number(form.currentPrice) : Number(form.buyPrice),
-      prevClose:    editHolding?.prevClose || Number(form.buyPrice),
+      currentPrice: form.currentPrice ? Number(form.currentPrice) : (editHolding?.currentPrice || fallbackPrice),
+      prevClose:    editHolding?.prevClose || fallbackPrice,
       notes:        form.notes.trim(),
       lastUpdated:  editHolding?.lastUpdated || null
     });
@@ -375,13 +449,51 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode }) {
           <input className="st-input" placeholder="למשל: AAPL, NVDA, TEVA"
             value={form.symbol} onChange={e => set("symbol", e.target.value.toUpperCase())}
             style={{ textTransform: "uppercase" }}
+            autoCapitalize="characters"
           />
         </Field>
 
+        {/* Currency of Purchase selector */}
+        <div style={{ marginBottom: 14 }}>
+          <label style={{ display: "block", fontSize: 12, color: label, marginBottom: 6, fontWeight: 600 }}>
+            מטבע שבו נקנתה המניה
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            {[
+              { id: "USD", label: "$ דולר אמריקאי (USD)" },
+              { id: "ILS", label: "₪ שקל ישראלי (ILS)" }
+            ].map(c => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => set("currency", c.id)}
+                style={{
+                  flex: 1, padding: "8px 10px", borderRadius: 10, fontSize: 12.5, fontWeight: 700,
+                  border: `1.5px solid ${form.currency === c.id ? "#1435A9" : (darkMode ? "#334155" : "#E2E8F0")}`,
+                  background: form.currency === c.id ? (darkMode ? "#172A52" : "#EEF4FF") : "transparent",
+                  color: form.currency === c.id ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#F8FAFC" : "#0F172A"),
+                  cursor: "pointer", transition: "all 0.15s ease"
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <Field label="כמות מניות *" error={errors.quantity}>
-            <input className="st-input" type="number" min="0" step="any" placeholder="0"
-              value={form.quantity} onChange={e => set("quantity", e.target.value)} />
+            <input
+              className="st-input"
+              type="text"
+              inputMode="decimal"
+              placeholder="0"
+              value={form.quantity}
+              onChange={e => {
+                const v = e.target.value;
+                if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("quantity", v);
+              }}
+            />
           </Field>
           <Field label="תאריך קנייה *" error={errors.buyDate}>
             <input className="st-input" type="date" value={form.buyDate} onChange={e => set("buyDate", e.target.value)} />
@@ -389,19 +501,53 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode }) {
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <Field label="מחיר קנייה (USD) *" error={errors.buyPrice}>
-            <input className="st-input" type="number" min="0" step="any" placeholder="0.00"
-              value={form.buyPrice} onChange={e => set("buyPrice", e.target.value)} />
+          <Field label={`מחיר קנייה למניה (${form.currency === "ILS" ? "₪" : "$"}) *`} error={errors.buyPrice}>
+            <input
+              className="st-input"
+              type="text"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={form.buyPrice}
+              onChange={e => {
+                const v = e.target.value;
+                if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("buyPrice", v);
+              }}
+            />
+            {form.quantity && form.buyPrice && Number(form.quantity) > 0 && Number(form.buyPrice) > 0 && (
+              <div style={{ fontSize: 11, color: darkMode ? "#94A3B8" : "#64748B", marginTop: 4 }}>
+                סה"כ: {fmtCur(Number(form.quantity) * Number(form.buyPrice), form.currency)}
+                {form.currency === "ILS" && usdIlsRate ? ` (כ-${fmtCur((Number(form.quantity) * Number(form.buyPrice)) / usdIlsRate, "USD")})` : ""}
+                {form.currency === "USD" && usdIlsRate ? ` (כ-${fmtCur((Number(form.quantity) * Number(form.buyPrice)) * usdIlsRate, "ILS")})` : ""}
+              </div>
+            )}
           </Field>
-          <Field label="עמלות / דמי ברוקר">
-            <input className="st-input" type="number" min="0" step="any" placeholder="0.00"
-              value={form.fees} onChange={e => set("fees", e.target.value)} />
+          <Field label={`עמלות (${form.currency === "ILS" ? "₪" : "$"})`}>
+            <input
+              className="st-input"
+              type="text"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={form.fees}
+              onChange={e => {
+                const v = e.target.value;
+                if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("fees", v);
+              }}
+            />
           </Field>
         </div>
 
         <Field label="מחיר שוק נוכחי (ידני – אופציונלי)">
-          <input className="st-input" type="number" min="0" step="any" placeholder="ישלוף אוטומטי מהרשת"
-            value={form.currentPrice} onChange={e => set("currentPrice", e.target.value)} />
+          <input
+            className="st-input"
+            type="text"
+            inputMode="decimal"
+            placeholder="ישלוף אוטומטי מהרשת"
+            value={form.currentPrice}
+            onChange={e => {
+              const v = e.target.value;
+              if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("currentPrice", v);
+            }}
+          />
         </Field>
 
         <Field label="הערות">
@@ -419,7 +565,7 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode }) {
 }
 
 // ---- Stock Table ----
-function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
+function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode, displayCurrency = "USD", usdIlsRate = 3.70 }) {
   const [sortKey, setSortKey] = useState("symbol");
   const [sortDir, setSortDir] = useState(1);
   const [editingPrice, setEditingPrice] = useState(null); // { id, val }
@@ -429,15 +575,16 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
   const brd   = darkMode ? "#1E293B" : "#E2E8F0";
   const txt   = darkMode ? "#F8FAFC" : "#0F172A";
   const muted = darkMode ? "#94A3B8" : "#64748B";
+  const curSym = displayCurrency === "ILS" ? "₪" : "$";
 
   const sorted = useMemo(() => {
-    const arr = holdings.map(h => ({ ...h, ...calcHolding(h) }));
+    const arr = holdings.map(h => ({ ...h, ...calcHolding(h, displayCurrency, usdIlsRate) }));
     return arr.sort((a, b) => {
       const av = a[sortKey] ?? 0, bv = b[sortKey] ?? 0;
       if (typeof av === "string") return av.localeCompare(bv) * sortDir;
       return (av - bv) * sortDir;
     });
-  }, [holdings, sortKey, sortDir]);
+  }, [holdings, sortKey, sortDir, displayCurrency, usdIlsRate]);
 
   const toggleSort = key => {
     if (sortKey === key) setSortDir(d => -d);
@@ -467,17 +614,17 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
   return (
     <div style={{ background: bg, border: `1.5px solid ${brd}`, borderRadius: 20, overflow: "hidden", marginBottom: 16 }}>
       <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: "'Heebo', sans-serif", minWidth: 520 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: "'Heebo', sans-serif", minWidth: 540 }}>
           <thead>
             <tr style={{ borderBottom: `1.5px solid ${brd}` }}>
-              <Th k="symbol"      label="מניה" />
-              <Th k="quantity"    label="כמות" />
-              <Th k="buyPrice"    label="קנייה $" />
-              <Th k="currentPrice" label="מחיר נוכחי" />
-              <Th k="marketValue" label="שווי שוק" />
-              <Th k="plDollar"    label="ר/ה $" />
-              <Th k="plPercent"   label="ר/ה %" />
-              <Th k="dailyDollar" label="יומי" />
+              <Th k="symbol"       label="מניה" />
+              <Th k="quantity"     label="כמות" />
+              <Th k="buyPriceDisp" label={`קנייה (${curSym})`} />
+              <Th k="curPriceDisp" label={`מחיר (${curSym})`} />
+              <Th k="marketValue"  label={`שווי (${curSym})`} />
+              <Th k="plDollar"     label={`ר/ה (${curSym})`} />
+              <Th k="plPercent"    label="ר/ה %" />
+              <Th k="dailyDollar"  label={`יומי (${curSym})`} />
               <th style={{ padding: "10px 8px", fontSize: 11.5, color: muted, textAlign: "center" }}>פעולות</th>
             </tr>
           </thead>
@@ -491,7 +638,16 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
                 }}>
                   {/* Symbol */}
                   <td style={{ padding: "12px 8px" }}>
-                    <div style={{ fontWeight: 800, fontSize: 14, color: txt }}>{h.symbol}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontWeight: 800, fontSize: 14, color: txt }}>{h.symbol}</span>
+                      <span style={{
+                        fontSize: 10, padding: "1px 5px", borderRadius: 4, fontWeight: 700,
+                        background: h.buyCur === "ILS" ? (darkMode ? "#064E3B" : "#DCFCE7") : (darkMode ? "#1E3A8A" : "#DBEAFE"),
+                        color: h.buyCur === "ILS" ? (darkMode ? "#6EE7B7" : "#166534") : (darkMode ? "#93C5FD" : "#1E40AF")
+                      }}>
+                        {h.buyCur === "ILS" ? "₪" : "$"}
+                      </span>
+                    </div>
                     {h.lastUpdated && (
                       <div style={{ fontSize: 10, color: muted }}>
                         עודכן {new Date(h.lastUpdated).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
@@ -504,7 +660,12 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
                   </td>
                   {/* Buy price */}
                   <td style={{ padding: "12px 8px", fontFamily: "'Roboto Mono', monospace", fontSize: 13, color: txt, textAlign: "right" }}>
-                    {fmtUSD(h.buyPrice)}
+                    <div>{fmtCur(h.buyPriceDisp, displayCurrency)}</div>
+                    {h.buyCur !== displayCurrency && (
+                      <div style={{ fontSize: 10, color: muted }}>
+                        במקור: {fmtCur(h.buyPrice, h.buyCur)}
+                      </div>
+                    )}
                   </td>
                   {/* Current price (inline editable) */}
                   <td style={{ padding: "12px 8px", textAlign: "right" }}>
@@ -514,41 +675,41 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
                         value={editingPrice.val}
                         onChange={e => setEditingPrice(ep => ({ ...ep, val: e.target.value }))}
                         onBlur={() => {
-                          // Only save if Escape was NOT pressed
                           if (!escapePressed.current && editingPrice.val && Number(editingPrice.val) > 0) {
-                            onInlineEdit({ ...h, currentPrice: Number(editingPrice.val) });
+                            const inputVal = Number(editingPrice.val);
+                            // Store standard quote in USD
+                            const priceInUSD = displayCurrency === "ILS" ? (inputVal / usdIlsRate) : inputVal;
+                            onInlineEdit({ ...h, currentPrice: priceInUSD });
                           }
                           escapePressed.current = false;
                           setEditingPrice(null);
                         }}
                         onKeyDown={e => {
-                          if (e.key === "Enter") {
-                            e.target.blur(); // triggers onBlur → save
-                          }
+                          if (e.key === "Enter") e.target.blur();
                           if (e.key === "Escape") {
-                            escapePressed.current = true; // signal onBlur to skip save
+                            escapePressed.current = true;
                             setEditingPrice(null);
                           }
                         }}
-                        style={{ width: 72, padding: "4px 6px", borderRadius: 8, border: `1.5px solid #1435A9`, background: darkMode ? "#1E293B" : "#EEF4FF", color: txt, fontFamily: "'Roboto Mono', monospace", fontSize: 13 }}
+                        style={{ width: 76, padding: "4px 6px", borderRadius: 8, border: `1.5px solid #1435A9`, background: darkMode ? "#1E293B" : "#EEF4FF", color: txt, fontFamily: "'Roboto Mono', monospace", fontSize: 13 }}
                       />
                     ) : (
                       <span
-                        onClick={() => setEditingPrice({ id: h.id, val: String(h.currentPrice || h.buyPrice) })}
-                        title="לחץ לעריכה ידנית"
+                        onClick={() => setEditingPrice({ id: h.id, val: String(Number(h.curPriceDisp).toFixed(2)) })}
+                        title="לחץ לעריכה ידנית של מחיר השוק"
                         style={{ fontFamily: "'Roboto Mono', monospace", fontSize: 13, color: txt, cursor: "pointer", borderBottom: `1px dashed ${muted}` }}
                       >
-                        {fmtUSD(h.currentPrice || h.buyPrice)}
+                        {fmtCur(h.curPriceDisp, displayCurrency)}
                       </span>
                     )}
                   </td>
                   {/* Market value */}
                   <td style={{ padding: "12px 8px", fontFamily: "'Roboto Mono', monospace", fontSize: 13, color: txt, textAlign: "right" }}>
-                    {fmtUSD(h.marketValue)}
+                    {fmtCur(h.marketValue, displayCurrency)}
                   </td>
                   {/* P/L $ */}
                   <td style={{ padding: "12px 8px", fontFamily: "'Roboto Mono', monospace", fontSize: 13, color: colorOf(h.plDollar), textAlign: "right", fontWeight: 700 }}>
-                    {arrowOf(h.plDollar)}{fmtUSD(h.plDollar)}
+                    {arrowOf(h.plDollar)}{fmtCur(h.plDollar, displayCurrency)}
                   </td>
                   {/* P/L % */}
                   <td style={{ padding: "12px 8px", fontFamily: "'Roboto Mono', monospace", fontSize: 13, color: colorOf(h.plPercent), textAlign: "right", fontWeight: 700 }}>
@@ -556,7 +717,7 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
                   </td>
                   {/* Daily */}
                   <td style={{ padding: "12px 8px", fontFamily: "'Roboto Mono', monospace", fontSize: 12, color: colorOf(h.dailyDollar), textAlign: "right" }}>
-                    {arrowOf(h.dailyDollar)}{fmtUSD(Math.abs(h.dailyDollar), 2)}
+                    {arrowOf(h.dailyDollar)}{fmtCur(Math.abs(h.dailyDollar), displayCurrency, 2)}
                     <div style={{ fontSize: 10, color: colorOf(h.dailyPct) }}>{fmtPct(h.dailyPct)}</div>
                   </td>
                   {/* Actions */}
@@ -578,10 +739,17 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode }) {
   );
 }
 
-// ---- API Settings Modal ----
-function ApiSettingsModal({ onClose, onSave, darkMode }) {
-  const [provider, setProvider] = useState(() => localStorage.getItem("portfolio-tracker:apiProvider") || "finnhub");
-  const [apiKey, setApiKey]     = useState(() => localStorage.getItem("portfolio-tracker:apiKey") || "");
+// ---- Portfolio Settings Modal (Currency + Exchange Rate + API) ----
+function PortfolioSettingsModal({
+  onClose, onSave, darkMode,
+  displayCurrency, setDisplayCurrency,
+  usdIlsRate, setUsdIlsRate
+}) {
+  const [cur, setCur]           = useState(displayCurrency);
+  const [rate, setRate]         = useState(String(usdIlsRate || "3.70"));
+  const [fetchingRate, setFetchingRate] = useState(false);
+  const [provider, setProvider] = useState(() => localStorage.getItem(PORTFOLIO_API_PROV_K) || "finnhub");
+  const [apiKey, setApiKey]     = useState(() => localStorage.getItem(PORTFOLIO_API_KEY_K) || "");
   const [testing, setTesting]   = useState(false);
   const [testResult, setTestResult] = useState(null);
 
@@ -589,6 +757,17 @@ function ApiSettingsModal({ onClose, onSave, darkMode }) {
   const bg = darkMode ? "#111827" : "#FFFFFF";
   const txt = darkMode ? "#F8FAFC" : "#0F172A";
   const muted = darkMode ? "#94A3B8" : "#64748B";
+
+  const handleFetchRate = async () => {
+    setFetchingRate(true);
+    try {
+      const liveRate = await fetchExchangeRate();
+      if (liveRate) {
+        setRate(String(liveRate.toFixed(3)));
+      }
+    } catch {}
+    setFetchingRate(false);
+  };
 
   const handleTest = async () => {
     const key = apiKey.trim();
@@ -626,12 +805,23 @@ function ApiSettingsModal({ onClose, onSave, darkMode }) {
   };
 
   const handleSave = () => {
-    localStorage.setItem("portfolio-tracker:apiProvider", provider);
+    // Save currency
+    localStorage.setItem(PORTFOLIO_CURRENCY_K, cur);
+    setDisplayCurrency(cur);
+
+    // Save exchange rate
+    const parsedRate = Number(rate) > 0 ? Number(rate) : 3.70;
+    localStorage.setItem(PORTFOLIO_RATE_K, String(parsedRate));
+    setUsdIlsRate(parsedRate);
+
+    // Save API config
+    localStorage.setItem(PORTFOLIO_API_PROV_K, provider);
     if (apiKey.trim()) {
-      localStorage.setItem("portfolio-tracker:apiKey", apiKey.trim());
+      localStorage.setItem(PORTFOLIO_API_KEY_K, apiKey.trim());
     } else {
-      localStorage.removeItem("portfolio-tracker:apiKey");
+      localStorage.removeItem(PORTFOLIO_API_KEY_K);
     }
+
     onSave();
     onClose();
   };
@@ -642,13 +832,76 @@ function ApiSettingsModal({ onClose, onSave, darkMode }) {
       <div className="st-sheet" style={{ background: bg }}>
         <div style={s.sheetHandle} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
-          <div style={{ fontWeight: 800, fontSize: 17, color: txt }}>הגדרות עדכון מחירים (API)</div>
+          <div style={{ fontWeight: 800, fontSize: 17, color: txt }}>⚙️ הגדרות תיק השקעות</div>
           <button className="st-icon-btn" onClick={onClose}><X size={18} /></button>
         </div>
 
-        <div style={{ marginBottom: 14 }}>
-          <label style={{ display: "block", fontSize: 12, color: muted, marginBottom: 6, fontWeight: 600 }}>בחר ספק נתונים פיננסי</label>
+        {/* SECTION 1: Display Currency */}
+        <div style={{ marginBottom: 16, padding: "12px 14px", background: darkMode ? "#1E293B" : "#F8FAFC", borderRadius: 14 }}>
+          <label style={{ display: "block", fontSize: 12.5, color: txt, marginBottom: 8, fontWeight: 700 }}>
+            💱 מטבע תצוגה ראשי לתיק
+          </label>
           <div style={{ display: "flex", gap: 8 }}>
+            {[
+              { id: "ILS", label: "₪ שקל ישראלי (ILS)" },
+              { id: "USD", label: "$ דולר אמריקאי (USD)" }
+            ].map(c => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCur(c.id)}
+                style={{
+                  flex: 1, padding: "10px 8px", borderRadius: 10, fontSize: 13, fontWeight: 700,
+                  border: `2px solid ${cur === c.id ? "#1435A9" : (darkMode ? "#334155" : "#CBD5E1")}`,
+                  background: cur === c.id ? (darkMode ? "#172A52" : "#EEF4FF") : "transparent",
+                  color: cur === c.id ? (darkMode ? "#93C5FD" : "#1435A9") : txt,
+                  cursor: "pointer", transition: "all 0.15s ease"
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: muted, marginTop: 6 }}>
+            כל שווי התיק, עלות הבסיס, והרווח/הפסד יחושבו ויוצגו במטבע שבחרת.
+          </div>
+        </div>
+
+        {/* SECTION 2: Exchange rate */}
+        <div style={{ marginBottom: 16, padding: "12px 14px", background: darkMode ? "#1E293B" : "#F8FAFC", borderRadius: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <label style={{ fontSize: 12.5, color: txt, fontWeight: 700 }}>
+              📈 שער המרה (1 דולר ב-₪)
+            </label>
+            <button
+              type="button"
+              className="st-ghost-btn"
+              onClick={handleFetchRate}
+              disabled={fetchingRate}
+              style={{ fontSize: 11, padding: "3px 8px", margin: 0, height: "auto" }}
+            >
+              {fetchingRate ? "מעדכן..." : "🔄 רענן מהרשת"}
+            </button>
+          </div>
+          <input
+            className="st-input"
+            type="number"
+            step="0.01"
+            value={rate}
+            onChange={e => setRate(e.target.value)}
+            style={{ fontFamily: "'Roboto Mono', monospace" }}
+          />
+          <div style={{ fontSize: 11, color: muted, marginTop: 4 }}>
+            משמש להמרת מניות שנקנו במטבע שונה ממטבע התצוגה.
+          </div>
+        </div>
+
+        {/* SECTION 3: API Provider & Key */}
+        <div style={{ marginBottom: 16, padding: "12px 14px", background: darkMode ? "#1E293B" : "#F8FAFC", borderRadius: 14 }}>
+          <label style={{ display: "block", fontSize: 12.5, color: txt, marginBottom: 8, fontWeight: 700 }}>
+            📡 ספק נתוני מניות ומפתח API
+          </label>
+          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
             {[
               { id: "finnhub", name: "Finnhub (מומלץ)" },
               { id: "alphavantage", name: "Alpha Vantage" },
@@ -659,8 +912,8 @@ function ApiSettingsModal({ onClose, onSave, darkMode }) {
                 type="button"
                 onClick={() => { setProvider(p.id); setTestResult(null); }}
                 style={{
-                  flex: 1, padding: "8px 6px", borderRadius: 10, fontSize: 12, fontWeight: 600,
-                  border: `1.5px solid ${provider === p.id ? "#1435A9" : (darkMode ? "#334155" : "#E2E8F0")}`,
+                  flex: 1, padding: "7px 6px", borderRadius: 10, fontSize: 11.5, fontWeight: 600,
+                  border: `1.5px solid ${provider === p.id ? "#1435A9" : (darkMode ? "#334155" : "#CBD5E1")}`,
                   background: provider === p.id ? (darkMode ? "#172A52" : "#EEF4FF") : "transparent",
                   color: provider === p.id ? (darkMode ? "#93C5FD" : "#1435A9") : txt,
                   cursor: "pointer"
@@ -670,23 +923,17 @@ function ApiSettingsModal({ onClose, onSave, darkMode }) {
               </button>
             ))}
           </div>
-        </div>
 
-        <div style={{ marginBottom: 14 }}>
-          <label style={{ display: "block", fontSize: 12, color: muted, marginBottom: 6, fontWeight: 600 }}>מפתח API אישי (חינם)</label>
           <input
             className="st-input"
             placeholder={provider === "finnhub" ? "הדבק מפתח Finnhub כאן..." : "הדבק API Key..."}
             value={apiKey}
             onChange={e => setApiKey(e.target.value)}
           />
-          <div style={{ fontSize: 11.5, color: muted, marginTop: 6, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 11, color: muted, marginTop: 6, lineHeight: 1.4 }}>
             💡 מפתח אישי חינמי מאפשר שליפת מחירי מניות אמינה ומהירה ישירות מהדפדפן.
             {provider === "finnhub" && (
               <span> ניתן להירשם תוך חצי דקה ב-<a href="https://finnhub.io/register" target="_blank" rel="noreferrer" style={{ color: "#1435A9", fontWeight: 700 }}>Finnhub.io</a> ולקבל מפתח בחינם.</span>
-            )}
-            {provider === "alphavantage" && (
-              <span> הרשמה חינמית ב-<a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noreferrer" style={{ color: "#1435A9", fontWeight: 700 }}>AlphaVantage.co</a>.</span>
             )}
           </div>
         </div>
@@ -709,7 +956,7 @@ function ApiSettingsModal({ onClose, onSave, darkMode }) {
             disabled={testing}
             style={{ flex: 1, marginTop: 0 }}
           >
-            {testing ? "בודק..." : "בדוק חיבור"}
+            {testing ? "בודק..." : "בדוק חיבור API"}
           </button>
           <button
             type="button"
@@ -736,15 +983,24 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
   const muted = darkMode ? "#94A3B8" : "#64748B";
 
   // State
-  const [holdings, setHoldings]         = useState([]);
-  const [loaded, setLoaded]             = useState(false);
-  const [showModal, setShowModal]       = useState(false);
-  const [showApiSettings, setShowApiSettings] = useState(false);
-  const [editTarget, setEditTarget]     = useState(null);
-  const [fetching, setFetching]         = useState(false);
-  const [toasts, setToasts]             = useState([]);
-  const [showChart, setShowChart]       = useState(true);
-  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [holdings, setHoldings]                 = useState([]);
+  const [loaded, setLoaded]                     = useState(false);
+  const [showModal, setShowModal]               = useState(false);
+  const [showApiSettings, setShowApiSettings]   = useState(false);
+  const [editTarget, setEditTarget]             = useState(null);
+  const [fetching, setFetching]                 = useState(false);
+  const [toasts, setToasts]                     = useState([]);
+  const [showChart, setShowChart]               = useState(true);
+  const [confirmDelete, setConfirmDelete]       = useState(null);
+  const [displayCurrency, setDisplayCurrency]   = useState(() => localStorage.getItem(PORTFOLIO_CURRENCY_K) || "USD");
+  const [usdIlsRate, setUsdIlsRate]             = useState(() => Number(localStorage.getItem(PORTFOLIO_RATE_K)) || 3.70);
+
+  // Background fetch fresh exchange rate
+  useEffect(() => {
+    fetchExchangeRate().then(rate => {
+      if (rate && Number(rate) > 0) setUsdIlsRate(rate);
+    }).catch(() => {});
+  }, []);
 
   // Ref that always mirrors current holdings — safe to read inside async functions
   const holdingsRef = useRef([]);
@@ -871,7 +1127,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
   const handleInlinePriceUpdate = (holding) => {
     setCached(holding.symbol, holding.currentPrice, holding.prevClose);
     setHoldings(hs => hs.map(h => h.id === holding.id ? { ...holding, lastUpdated: Date.now() } : h));
-    addToast(`✏️ מחיר ${holding.symbol} עודכן ידנית ל-${fmtUSD(holding.currentPrice)}`, "success");
+    addToast(`✏️ מחיר ${holding.symbol} עודכן בהצלחה`, "success");
   };
 
   // Delete holding
@@ -883,10 +1139,11 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
 
   // Export CSV
   const exportCSV = () => {
-    const headers = ["Symbol","Buy Date","Quantity","Buy Price","Fees","Current Price","Cost Basis","Market Value","P/L $","P/L %","Daily Change $"];
+    const curSym = displayCurrency === "ILS" ? "ILS" : "USD";
+    const headers = ["Symbol","Purchase Currency","Buy Date","Quantity",`Buy Price (${curSym})`,`Fees (${curSym})`,`Current Price (${curSym})`,`Cost Basis (${curSym})`,`Market Value (${curSym})`,`P/L (${curSym})`,"P/L %",`Daily Change (${curSym})`];
     const rows = holdings.map(h => {
-      const c = calcHolding(h);
-      return [h.symbol, h.buyDate, h.quantity, h.buyPrice, h.fees, h.currentPrice || h.buyPrice,
+      const c = calcHolding(h, displayCurrency, usdIlsRate);
+      return [h.symbol, h.currency || "USD", h.buyDate, h.quantity, c.buyPriceDisp.toFixed(2), h.fees, c.curPriceDisp.toFixed(2),
               c.costBasis.toFixed(2), c.marketValue.toFixed(2), c.plDollar.toFixed(2),
               c.plPercent.toFixed(2), c.dailyDollar.toFixed(2)];
     });
@@ -894,7 +1151,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement("a");
-    a.href = url; a.download = `portfolio_${todayISO()}.csv`; a.click();
+    a.href = url; a.download = `portfolio_${displayCurrency}_${todayISO()}.csv`; a.click();
     URL.revokeObjectURL(url);
     addToast("📥 קובץ CSV יוצא בהצלחה");
   };
@@ -906,18 +1163,18 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
     const doc = new jsPDF({ orientation: "landscape" });
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
-    doc.text("Portfolio Report - " + todayISO(), 14, 16);
+    doc.text(`Portfolio Report (${displayCurrency}) - ${todayISO()}`, 14, 16);
 
-    const { totalValue, totalPL, totalPLPct, totalDaily } = calcPortfolio(holdings);
+    const { totalValue, totalPL, totalPLPct, totalDaily } = calcPortfolio(holdings, displayCurrency, usdIlsRate);
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(`Total Value: ${fmtUSD(totalValue)}  |  P/L: ${fmtUSD(totalPL)} (${fmtPct(totalPLPct)})  |  Daily: ${fmtUSD(totalDaily)}`, 14, 24);
+    doc.text(`Total Value: ${fmtCur(totalValue, displayCurrency)}  |  P/L: ${fmtCur(totalPL, displayCurrency)} (${fmtPct(totalPLPct)})  |  Daily: ${fmtCur(totalDaily, displayCurrency)}  |  Rate: 1 USD = ${usdIlsRate} ILS`, 14, 24);
 
-    const cols = ["Symbol","Qty","Buy $","Curr $","Value","P/L $","P/L%","Daily $"];
+    const cols = ["Symbol","Qty","Buy","Current","Value","P/L","P/L %","Daily"];
     const data = holdings.map(h => {
-      const c = calcHolding(h);
-      return [h.symbol, h.quantity, fmtUSD(h.buyPrice), fmtUSD(h.currentPrice || h.buyPrice),
-              fmtUSD(c.marketValue), fmtUSD(c.plDollar), fmtPct(c.plPercent), fmtUSD(c.dailyDollar)];
+      const c = calcHolding(h, displayCurrency, usdIlsRate);
+      return [h.symbol, h.quantity, fmtCur(c.buyPriceDisp, displayCurrency), fmtCur(c.curPriceDisp, displayCurrency),
+              fmtCur(c.marketValue, displayCurrency), fmtCur(c.plDollar, displayCurrency), fmtPct(c.plPercent), fmtCur(c.dailyDollar, displayCurrency)];
     });
 
     let y = 34;
@@ -942,7 +1199,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
       y += 7;
     });
 
-    doc.save(`portfolio_${todayISO()}.pdf`);
+    doc.save(`portfolio_${displayCurrency}_${todayISO()}.pdf`);
     addToast("📄 קובץ PDF יוצא בהצלחה");
   };
 
@@ -958,8 +1215,27 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
             <div style={s.brandDot} />
             <span style={s.brandText}>תיק השקעות</span>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="st-icon-btn" onClick={() => setShowApiSettings(true)} title="הגדרות API (ספק ומפתח)">
+          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+            {/* Quick Currency Switcher Chip */}
+            <button
+              onClick={() => {
+                const next = displayCurrency === "USD" ? "ILS" : "USD";
+                setDisplayCurrency(next);
+                localStorage.setItem(PORTFOLIO_CURRENCY_K, next);
+                addToast(`מטבע תצוגה: ${next === "ILS" ? "שקלים (₪)" : "דולרים ($)"}`, "success");
+              }}
+              title="החלף מטבע תצוגה מהיר"
+              style={{
+                padding: "4px 8px", fontSize: 11.5, fontWeight: 800, cursor: "pointer",
+                background: darkMode ? "#172A52" : "#EEF4FF",
+                border: `1.5px solid ${darkMode ? '#3B82F6' : '#1435A9'}`,
+                color: darkMode ? "#93C5FD" : "#1435A9",
+                borderRadius: 8, transition: "all 0.15s ease"
+              }}
+            >
+              {displayCurrency === "ILS" ? "₪ ILS" : "$ USD"}
+            </button>
+            <button className="st-icon-btn" onClick={() => setShowApiSettings(true)} title="הגדרות תיק (מטבע, שער, API)">
               <Settings2 size={16} />
             </button>
             <button className="st-icon-btn" onClick={() => setDarkMode(!darkMode)} title={darkMode ? "מצב יום" : "מצב לילה"}>
@@ -990,7 +1266,12 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
         <div style={{ ...s.body, paddingBottom: 100 }}>
           <div className="st-view-animate">
             {/* Summary KPI */}
-            <PortfolioSummary holdings={holdings} darkMode={darkMode} />
+            <PortfolioSummary
+              holdings={holdings}
+              darkMode={darkMode}
+              displayCurrency={displayCurrency}
+              usdIlsRate={usdIlsRate}
+            />
 
             {/* Chart toggle */}
             {holdings.length > 0 && (
@@ -1001,7 +1282,14 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
                     {showChart ? "▲" : "▼"}
                   </button>
                 </div>
-                {showChart && <PortfolioAllocationChart holdings={holdings} darkMode={darkMode} />}
+                {showChart && (
+                  <PortfolioAllocationChart
+                    holdings={holdings}
+                    darkMode={darkMode}
+                    displayCurrency={displayCurrency}
+                    usdIlsRate={usdIlsRate}
+                  />
+                )}
               </>
             )}
 
@@ -1028,6 +1316,8 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
               onInlineEdit={handleInlinePriceUpdate}
               onDelete={(id) => setConfirmDelete(id)}
               darkMode={darkMode}
+              displayCurrency={displayCurrency}
+              usdIlsRate={usdIlsRate}
             />
 
             {/* Export buttons */}
@@ -1045,7 +1335,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
             {/* Last update note */}
             {holdings.length > 0 && (
               <div style={{ fontSize: 11, color: muted, textAlign: "center", marginTop: 14, lineHeight: 1.6 }}>
-                מחירים מתעדכנים דרך Yahoo Finance. Cache: 20 דקות.<br />
+                שער המרה פעיל: 1 USD = ₪{usdIlsRate}. ניתן לשינוי בהגדרות ⚙️.<br />
                 לחץ על מחיר בטבלה לעריכה ידנית.
               </div>
             )}
@@ -1072,15 +1362,21 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
           onSave={handleSave}
           editHolding={editTarget?.id ? editTarget : null}
           darkMode={darkMode}
+          defaultCurrency={displayCurrency}
+          usdIlsRate={usdIlsRate}
         />
       )}
 
-      {/* API Settings Modal */}
+      {/* Settings Modal (Currency + Exchange Rate + API) */}
       {showApiSettings && (
-        <ApiSettingsModal
+        <PortfolioSettingsModal
           onClose={() => setShowApiSettings(false)}
           onSave={() => refreshPrices(false)}
           darkMode={darkMode}
+          displayCurrency={displayCurrency}
+          setDisplayCurrency={setDisplayCurrency}
+          usdIlsRate={usdIlsRate}
+          setUsdIlsRate={setUsdIlsRate}
         />
       )}
 

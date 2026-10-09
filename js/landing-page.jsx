@@ -28,29 +28,40 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
           if (!raw) return null;
           const holdings = JSON.parse(raw);
           if (!holdings.length) return null;
-          let totalValue = 0, totalCost = 0, totalPL = 0, totalDaily = 0;
+
+          const displayCur = localStorage.getItem("portfolio-tracker:displayCurrency") || "USD";
+          const rate = Number(localStorage.getItem("portfolio-tracker:usdIlsRate")) || 3.70;
+
+          let totalValue = 0, totalCost = 0, totalPL = 0;
           for (const h of holdings) {
-            const qty = Number(h.quantity) || 0;
-            const buyPrice = Number(h.buyPrice) || 0;
-            const curPrice = Number(h.currentPrice) || buyPrice;
-            const prevClose = Number(h.prevClose) || curPrice;
-            const fees = Number(h.fees) || 0;
-            const cost = qty * buyPrice + fees;
-            const val  = qty * curPrice;
+            const qty       = Number(h.quantity) || 0;
+            const buyPrice  = Number(h.buyPrice) || 0;
+            const fees      = Number(h.fees) || 0;
+            const buyCur    = h.currency || "USD";
+
+            const rawCost = qty * buyPrice + fees;
+            let costBasis = rawCost;
+            if (buyCur === "USD" && displayCur === "ILS") costBasis = rawCost * rate;
+            else if (buyCur === "ILS" && displayCur === "USD") costBasis = rawCost / rate;
+
+            const curPriceUSD = Number(h.currentPrice) || (buyCur === "ILS" ? buyPrice / rate : buyPrice);
+            let val = qty * curPriceUSD;
+            if (displayCur === "ILS") val = val * rate;
+
             totalValue += val;
-            totalCost  += cost;
-            totalPL    += (val - cost);
-            totalDaily += qty * (curPrice - prevClose);
+            totalCost  += costBasis;
+            totalPL    += (val - costBasis);
           }
           const plPct = totalCost > 0 ? (totalPL / totalCost) * 100 : 0;
-          return { totalValue, totalPL, plPct, totalDaily, count: holdings.length };
+          return { totalValue, totalPL, plPct, count: holdings.length, displayCur };
         } catch { return null; }
       }, []);
 
-      const fmtUSDShort = (n) => {
+      const fmtCurShort = (n, cur = "USD") => {
         const v = Number(n || 0);
-        if (Math.abs(v) >= 1000) return (v >= 0 ? "+$" : "-$") + (Math.abs(v)/1000).toFixed(1) + "K";
-        return (v >= 0 ? "$" : "-$") + Math.abs(v).toFixed(0);
+        const sym = cur === "ILS" ? "₪" : "$";
+        if (Math.abs(v) >= 1000) return (v >= 0 ? `+${sym}` : `-${sym}`) + (Math.abs(v)/1000).toFixed(1) + "K";
+        return (v >= 0 ? sym : `-${sym}`) + Math.abs(v).toFixed(0);
       };
 
       return (
@@ -268,13 +279,13 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                     <div>
                       <div style={{ fontSize: 10, color: darkMode ? '#94A3B8' : '#64748B' }}>שווי תיק</div>
                       <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 13, color: darkMode ? '#34D399' : '#16A34A' }}>
-                        ${Math.round(portfolioKPI.totalValue).toLocaleString()}
+                        {(portfolioKPI.displayCur === "ILS" ? "₪" : "$") + Math.round(portfolioKPI.totalValue).toLocaleString()}
                       </div>
                     </div>
                     <div>
                       <div style={{ fontSize: 10, color: darkMode ? '#94A3B8' : '#64748B' }}>רווח/הפסד</div>
                       <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 13, color: portfolioKPI.totalPL >= 0 ? "#22C55E" : "#EF4444" }}>
-                        {portfolioKPI.totalPL >= 0 ? "▲" : "▼"} {fmtUSDShort(portfolioKPI.totalPL)}
+                        {portfolioKPI.totalPL >= 0 ? "▲" : "▼"} {fmtCurShort(portfolioKPI.totalPL, portfolioKPI.displayCur)}
                       </div>
                     </div>
                     <div>
