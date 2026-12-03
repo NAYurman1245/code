@@ -1,6 +1,8 @@
 function ConfettiCanvas({ active, onDone }) {
       const canvasRef = useRef(null);
-      
+      const onDoneRef = useRef(onDone);
+      useEffect(() => { onDoneRef.current = onDone; });
+
       useEffect(() => {
         if (!active) return;
         const canvas = canvasRef.current;
@@ -33,7 +35,7 @@ function ConfettiCanvas({ active, onDone }) {
             opacity = Math.max(0, 1 - (elapsed - 2000) / 1000);
           }
           if (elapsed > 3000) {
-            onDone();
+            if (onDoneRef.current) onDoneRef.current();
             return;
           }
           
@@ -57,7 +59,7 @@ function ConfettiCanvas({ active, onDone }) {
         
         render();
         return () => cancelAnimationFrame(animId);
-      }, [active, onDone]);
+      }, [active]);
 
       if (!active) return null;
       return <canvas ref={canvasRef} style={{position: 'fixed', inset: 0, zIndex: 9999, pointerEvents: 'none'}} />;
@@ -67,58 +69,82 @@ function SwipeableRow({ children, onDelete, dark }) {
       const [offset, setOffset] = useState(0);
       const [isDragging, setIsDragging] = useState(false);
       const [deleted, setDeleted] = useState(false);
+      const [height, setHeight] = useState(null);
+      const wrapRef = useRef(null);
+      const contentRef = useRef(null);
       const startX = useRef(0);
       const startY = useRef(0);
       const isHorizontal = useRef(null);
+      const dragging = useRef(false);
+      const offsetRef = useRef(0);
+      const onDeleteRef = useRef(onDelete);
+      useEffect(() => { onDeleteRef.current = onDelete; });
+
+      // Native listener with { passive: false }: React's onTouchMove is passive, so
+      // preventDefault() there is ignored and the page scrolls while swiping.
+      useEffect(() => {
+        const el = contentRef.current;
+        if (!el) return;
+        const onMove = (e) => {
+          if (!dragging.current) return;
+          const dx = e.touches[0].clientX - startX.current;
+          const dy = e.touches[0].clientY - startY.current;
+          if (isHorizontal.current === null) {
+            if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+            isHorizontal.current = Math.abs(dx) > Math.abs(dy);
+          }
+          if (!isHorizontal.current) return;
+          if (e.cancelable) e.preventDefault();
+          let o = Math.max(0, dx);
+          if (o > 100) o = 100 + (o - 100) * 0.2;
+          offsetRef.current = o;
+          setOffset(o);
+        };
+        el.addEventListener("touchmove", onMove, { passive: false });
+        return () => el.removeEventListener("touchmove", onMove);
+      }, []);
 
       const handleTouchStart = (e) => {
         startX.current = e.touches[0].clientX;
         startY.current = e.touches[0].clientY;
         isHorizontal.current = null;
+        dragging.current = true;
+        offsetRef.current = 0;
         setIsDragging(true);
       };
 
-      const handleTouchMove = (e) => {
-        if (!isDragging) return;
-        const x = e.touches[0].clientX;
-        const y = e.touches[0].clientY;
-        const dx = x - startX.current;
-        const dy = y - startY.current;
-
-        if (isHorizontal.current === null) {
-          if (Math.abs(dx) > Math.abs(dy)) isHorizontal.current = true;
-          else isHorizontal.current = false;
-        }
-
-        if (isHorizontal.current) {
-          if (Math.abs(dx) > 10) e.preventDefault();
-          let newOffset = dx;
-          if (newOffset < 0) newOffset = 0;
-          if (newOffset > 100) newOffset = 100 + (newOffset - 100) * 0.2;
-          setOffset(newOffset);
-        }
-      };
-
       const handleTouchEnd = () => {
+        dragging.current = false;
         setIsDragging(false);
-        if (offset > 60) {
+        if (offsetRef.current > 60) {
           setOffset(100);
-          setDeleted(true);
-          setTimeout(() => onDelete(), 300);
+          // measure first so the collapse animates from the real height (rows can be taller than any fixed cap)
+          setHeight(wrapRef.current ? wrapRef.current.offsetHeight : null);
+          requestAnimationFrame(() => setDeleted(true));
+          setTimeout(() => { if (onDeleteRef.current) onDeleteRef.current(); }, 320);
         } else {
           setOffset(0);
         }
+        offsetRef.current = 0;
+      };
+
+      const handleTouchCancel = () => {
+        dragging.current = false;
+        offsetRef.current = 0;
+        setIsDragging(false);
+        setOffset(0);
       };
 
       return (
-        <div style={{ position: "relative", overflow: "hidden", marginBottom: 8, transition: deleted ? "all 0.3s ease" : "none", opacity: deleted ? 0 : 1, maxHeight: deleted ? 0 : 120 }}>
+        <div ref={wrapRef} style={{ position: "relative", overflow: "hidden", marginBottom: deleted ? 0 : 8, transition: "height 0.3s ease, opacity 0.3s ease, margin 0.3s ease", opacity: deleted ? 0 : 1, height: deleted ? 0 : (height != null ? height : "auto") }}>
           <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 100, background: "#D9534F", display: "flex", alignItems: "center", justifyContent: "center", color: "white", gap: 6, fontSize: 13, borderRadius: 12 }}>
             <Trash2 size={16} /> מחיקה
           </div>
-          <div 
+          <div
+            ref={contentRef}
             onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchCancel}
             style={{
               position: "relative",
               background: dark ? "#111827" : "#FFFFFF",
@@ -141,7 +167,7 @@ function SimpleBarChart({ data, dark }) {
       const borderColor = dark ? "#1E293B" : "#E2E8F0";
       return (
         <div style={{ width: "100%", height: "200px", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-          <div style={{ display: "flex", alignItems: "flex-end", justifyWait: "space-between", height: `${chartHeight}px`, gap: "12px", padding: "0 8px" }}>
+          <div style={{ display: "flex", alignItems: "flex-end", height: `${chartHeight}px`, gap: "12px", padding: "0 8px" }}>
             {data.map((item, idx) => {
               const heightPct = (item.pay / maxPay) * 100;
               return (

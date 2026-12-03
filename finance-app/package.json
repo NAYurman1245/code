@@ -1,0 +1,17 @@
+{
+  "name": "finance-center",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.js",
+    "test": "cd tests && node build-test-bundle.js && node smoke.js"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.24.0",
+    "@babel/preset-react": "^7.24.0",
+    "jsdom": "^24.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "terser": "^5.31.0"
+  }
+}

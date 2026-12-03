@@ -10,6 +10,7 @@ const PORTFOLIO_API_KEY_K    = "portfolio-tracker:apiKey";
 const PORTFOLIO_API_PROV_K   = "portfolio-tracker:apiProvider";
 const PORTFOLIO_CURRENCY_K   = "portfolio-tracker:displayCurrency"; // "USD" | "ILS"
 const PORTFOLIO_RATE_K       = "portfolio-tracker:usdIlsRate";      // default 3.70
+const PORTFOLIO_RATE_MANUAL_K = "portfolio-tracker:usdIlsRateManual"; // "1" = user typed the rate, do not auto-overwrite
 
 // ---- Currency & Math Helpers ----
 const fmtCur = (n, cur = "USD", digits = 2) => {
@@ -26,12 +27,28 @@ const fmtPct = (n) => {
 };
 const colorOf = (n) => Number(n) >= 0 ? "#22C55E" : "#EF4444";
 const arrowOf  = (n) => Number(n) >= 0 ? "▲" : "▼";
+const feeToDisplay = (h, displayCur, rate) => {
+  const fees = Number(h.fees) || 0;
+  const buyCur = h.currency || "USD";
+  if (buyCur === displayCur) return fees;
+  return buyCur === "USD" ? fees * rate : fees / (rate || 1);
+};
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+function timeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const ctrl = new AbortController();
+  setTimeout(() => ctrl.abort(), ms);
+  return ctrl.signal;
+}
+
 // ---- Live Exchange Rate Fetcher (USD/ILS) ----
-async function fetchExchangeRate() {
+async function fetchExchangeRate(force = false) {
+  if (!force && localStorage.getItem(PORTFOLIO_RATE_MANUAL_K) === "1") {
+    return Number(localStorage.getItem(PORTFOLIO_RATE_K)) || APP_CONFIG.fallbackUsdIls;
+  }
   try {
-    const res = await fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(3500) });
+    const res = await fetch("https://open.er-api.com/v6/latest/USD", { signal: timeoutSignal(3500) });
     if (!res.ok) throw new Error("API error");
     const json = await res.json();
     const rate = Number(json?.rates?.ILS);
@@ -40,7 +57,7 @@ async function fetchExchangeRate() {
       return rate;
     }
   } catch {}
-  return Number(localStorage.getItem(PORTFOLIO_RATE_K)) || 3.70;
+  return force ? null : (Number(localStorage.getItem(PORTFOLIO_RATE_K)) || APP_CONFIG.fallbackUsdIls);
 }
 
 // ---- Cache helpers ----
@@ -61,88 +78,165 @@ function getCached(symbol) {
   if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
   return entry;
 }
-function setCached(symbol, price, prevClose) {
+function setCached(symbol, price, prevClose, currency = "USD") {
   const cache = readPriceCache();
-  cache[symbol.toUpperCase()] = { price, prevClose: prevClose ?? price, ts: Date.now() };
+  cache[symbol.toUpperCase()] = { price, prevClose: prevClose ?? price, currency, ts: Date.now() };
   writePriceCache(cache);
 }
 
 // ---- API Configuration & Fetching ----
 function getApiConfig() {
   const provider = localStorage.getItem(PORTFOLIO_API_PROV_K) || "finnhub";
-  const key = localStorage.getItem(PORTFOLIO_API_KEY_K) || "";
-  return { provider, key };
+  const userKey = localStorage.getItem(PORTFOLIO_API_KEY_K) || "";
+  // no personal key -> fall back to the (optional) shared Finnhub key that the admin configured
+  if (!userKey && APP_CONFIG.sharedFinnhubKey) return { provider: "finnhub", key: APP_CONFIG.sharedFinnhubKey, shared: true };
+  return { provider, key: userKey, shared: false };
+}
+
+// Pure parser (unit-tested): Yahoo v8 chart JSON -> { price, prevClose, currency } in USD or ILS.
+function parseYahooChart(json, symbol) {
+  const r = json?.chart?.result?.[0];
+  const meta = r?.meta;
+  if (!meta) return null;
+  let price = Number(meta.regularMarketPrice ?? meta.previousClose);
+  if (!(price > 0)) return null;
+  const closes = (r?.indicators?.quote?.[0]?.close || []).filter(c => typeof c === "number");
+  const prevFromSeries = closes.length >= 2 ? closes[closes.length - 2] : null;
+  let prevClose = Number(meta.previousClose ?? prevFromSeries ?? meta.chartPreviousClose ?? price);
+  let currency = String(meta.currency || (/\.TA$/i.test(symbol) ? "ILA" : "USD")).toUpperCase();
+  if (currency === "ILA") { price /= 100; prevClose /= 100; currency = "ILS"; } // TASE quotes are in agorot
+  if (currency !== "USD" && currency !== "ILS") {
+    const err = new Error(`${symbol} נסחרת ב-${currency} (נתמכים רק דולר ושקל)`);
+    err.unsupported = true;
+    throw err;
+  }
+  return { price, prevClose, currency };
+}
+
+function yahooChartUrl(symbol) {
+  return `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=5d`;
+}
+
+// Public CORS proxies are unreliable, so try the admin's proxies first, then several public ones.
+function quoteProxyUrls(targetUrl) {
+  const enc = encodeURIComponent(targetUrl);
+  const custom = (APP_CONFIG.quoteProxies || []).map(t => t.replace("{url}", enc));
+  return [
+    ...custom,
+    `https://api.allorigins.win/raw?url=${enc}`,
+    `https://corsproxy.io/?${enc}`,
+    `https://api.codetabs.com/v1/proxy?quest=${enc}`
+  ];
+}
+
+async function fetchYahooVia(proxyUrl, symbol, ms = 4000) {
+  const res = await fetch(proxyUrl, { signal: timeoutSignal(ms) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  const q = parseYahooChart(json, symbol);
+  if (!q) throw new Error("תשובה לא תקינה");
+  return q;
 }
 
 async function fetchQuote(symbol, forceRefresh = false) {
   const upper = symbol.trim().toUpperCase();
   if (!forceRefresh) {
     const cached = getCached(upper);
-    if (cached) return { price: cached.price, prevClose: cached.prevClose, fromCache: true };
+    if (cached) return { price: cached.price, prevClose: cached.prevClose, currency: cached.currency || "USD", fromCache: true };
   }
 
   const { provider, key } = getApiConfig();
+  const done = (price, prevClose, currency = "USD") => {
+    setCached(upper, price, prevClose, currency);
+    return { price, prevClose, currency, fromCache: false };
+  };
 
-  // Strategy 1: User-configured API Key (Finnhub, Alpha Vantage, FMP)
+  // Strategy 1: API key (personal or shared)
   if (key) {
-    if (provider === "finnhub") {
-      const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(upper)}&token=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(4500) });
-      if (!res.ok) throw new Error(`Finnhub HTTP ${res.status}`);
-      const data = await res.json();
-      if (data && typeof data.c === "number" && data.c > 0) {
-        const price = data.c;
-        const prevClose = (typeof data.pc === "number" && data.pc > 0) ? data.pc : price;
-        setCached(upper, price, prevClose);
-        return { price, prevClose, fromCache: false };
+    try {
+      if (provider === "finnhub") {
+        const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(upper)}&token=${encodeURIComponent(key)}`, { signal: timeoutSignal(4500) });
+        if (!res.ok) throw new Error(`Finnhub HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && typeof data.c === "number" && data.c > 0) {
+          return done(data.c, (typeof data.pc === "number" && data.pc > 0) ? data.pc : data.c);
+        }
+        throw new Error("נתונים לא תקינים מ-Finnhub");
       }
-      throw new Error("נתונים לא תקינים מ-Finnhub");
-    }
-
-    if (provider === "alphavantage") {
-      const res = await fetch(`https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${encodeURIComponent(upper)}&apikey=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(4500) });
-      if (!res.ok) throw new Error(`Alpha Vantage HTTP ${res.status}`);
-      const data = await res.json();
-      const quote = data?.["Global Quote"];
-      if (quote && quote["05. price"]) {
-        const price = Number(quote["05. price"]);
-        const prevClose = Number(quote["08. previous close"]) || price;
-        setCached(upper, price, prevClose);
-        return { price, prevClose, fromCache: false };
+      if (provider === "alphavantage") {
+        const res = await fetch(`https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${encodeURIComponent(upper)}&apikey=${encodeURIComponent(key)}`, { signal: timeoutSignal(4500) });
+        if (!res.ok) throw new Error(`Alpha Vantage HTTP ${res.status}`);
+        const data = await res.json();
+        const quote = data?.["Global Quote"];
+        if (quote && quote["05. price"]) {
+          const price = Number(quote["05. price"]);
+          return done(price, Number(quote["08. previous close"]) || price);
+        }
+        throw new Error("נתונים לא תקינים מ-Alpha Vantage");
       }
-      throw new Error("נתונים לא תקינים מ-Alpha Vantage");
-    }
-
-    if (provider === "fmp") {
-      const res = await fetch(`https://financialmodelingprep.com/api/v3/quote/${encodeURIComponent(upper)}?apikey=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(4500) });
-      if (!res.ok) throw new Error(`FMP HTTP ${res.status}`);
-      const data = await res.json();
-      if (Array.isArray(data) && data[0] && typeof data[0].price === "number") {
-        const price = data[0].price;
-        const prevClose = data[0].previousClose || price;
-        setCached(upper, price, prevClose);
-        return { price, prevClose, fromCache: false };
+      if (provider === "fmp") {
+        const res = await fetch(`https://financialmodelingprep.com/api/v3/quote/${encodeURIComponent(upper)}?apikey=${encodeURIComponent(key)}`, { signal: timeoutSignal(4500) });
+        if (!res.ok) throw new Error(`FMP HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data) && data[0] && typeof data[0].price === "number") {
+          return done(data[0].price, data[0].previousClose || data[0].price);
+        }
+        throw new Error("נתונים לא תקינים מ-FMP");
       }
-      throw new Error("נתונים לא תקינים מ-FMP");
+    } catch (keyErr) {
+      // a bad/rate-limited key should not block the free fallback below
+      if (!/Yahoo/.test(keyErr.message)) console.warn("quote api failed, falling back:", keyErr.message);
     }
   }
 
-  // Strategy 2: Fallback via fast proxy / Yahoo Finance endpoint
-  const yahooUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(upper)}?interval=1d&range=2d`;
-  try {
-    const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(yahooUrl)}`, { signal: AbortSignal.timeout(3500) });
-    if (res.ok) {
-      const json = await res.json();
-      const meta = json?.chart?.result?.[0]?.meta;
-      if (meta) {
-        const price = meta.regularMarketPrice ?? meta.previousClose;
-        const prevClose = meta.previousClose ?? price;
-        setCached(upper, price, prevClose);
-        return { price, prevClose, fromCache: false };
-      }
+  // Strategy 2: Yahoo Finance through CORS proxies (first one that answers wins)
+  let lastErr = null;
+  for (const url of quoteProxyUrls(yahooChartUrl(upper))) {
+    try {
+      const q = await fetchYahooVia(url, upper);
+      return done(q.price, q.prevClose, q.currency);
+    } catch (e) {
+      lastErr = e;
+      if (e.unsupported) throw e;
     }
-  } catch {}
+  }
+  throw new Error(`לא ניתן היה למשוך מחיר עבור ${upper}${lastErr ? ` (${lastErr.message})` : ""}`);
+}
 
-  throw new Error(`לא ניתן היה למשוך מחיר עבור ${upper}`);
+// Diagnostics used by the admin page: tests every data source separately and reports latency.
+async function diagnoseQuoteSources(symbol = "AAPL") {
+  const results = [];
+  const run = async (name, fn) => {
+    const t0 = Date.now();
+    try { results.push({ name, ok: true, ms: Date.now() - t0, detail: await fn() }); }
+    catch (e) { results.push({ name, ok: false, ms: Date.now() - t0, detail: e.message || String(e) }); }
+  };
+  await run("שער דולר/שקל (open.er-api.com)", async () => {
+    const r = await fetchExchangeRate(true);
+    if (!r) throw new Error("לא התקבל שער");
+    return `1 USD = ₪${Number(r).toFixed(4)}`;
+  });
+  for (const url of quoteProxyUrls(yahooChartUrl(symbol))) {
+    let host = "proxy";
+    try { host = new URL(url).host; } catch {}
+    await run(`Yahoo דרך ${host}`, async () => {
+      const q = await fetchYahooVia(url, symbol, 6000);
+      const chg = q.prevClose ? ((q.price - q.prevClose) / q.prevClose * 100).toFixed(2) : "?";
+      return `${symbol}: ${q.price} ${q.currency} | סגירה קודמת ${q.prevClose} | שינוי יומי ${chg}%`;
+    });
+  }
+  const { provider, key, shared } = getApiConfig();
+  if (key) {
+    await run(`${provider} ${shared ? "(מפתח משותף)" : "(מפתח אישי)"}`, async () => {
+      const saved = localStorage.getItem(PORTFOLIO_CACHE_KEY);
+      const q = await fetchQuote(symbol, true);
+      if (saved === null) localStorage.removeItem(PORTFOLIO_CACHE_KEY); else localStorage.setItem(PORTFOLIO_CACHE_KEY, saved);
+      return `${symbol}: ${q.price} ${q.currency} | סגירה קודמת ${q.prevClose}`;
+    });
+  } else {
+    results.push({ name: "מפתח API (Finnhub/Alpha Vantage/FMP)", ok: false, ms: 0, detail: "לא הוגדר מפתח – נשענים על פרוקסי ציבוריים בלבד" });
+  }
+  return results;
 }
 
 // ---- Calculations Engine (multi-currency aware) ----
@@ -164,8 +258,10 @@ function calcHolding(h, displayCur = "USD", rate = 3.70) {
   }
 
   // Market price is maintained in USD (international quotes)
-  const curPriceUSD  = Number(h.currentPrice) || (buyCur === "ILS" ? (buyPrice / (rate || 1)) : buyPrice);
-  const prevCloseUSD = Number(h.prevClose) || curPriceUSD;
+  const priceCur    = h.priceCurrency || "USD"; // currency the market price is quoted in
+  const quoteToUSD  = (v) => (priceCur === "ILS" ? v / (rate || 1) : v);
+  const curPriceUSD  = Number(h.currentPrice) ? quoteToUSD(Number(h.currentPrice)) : (buyCur === "ILS" ? (buyPrice / (rate || 1)) : buyPrice);
+  const prevCloseUSD = Number(h.prevClose) ? quoteToUSD(Number(h.prevClose)) : curPriceUSD;
 
   // Market value and daily change in display currency
   let marketValue  = qty * curPriceUSD;
@@ -325,7 +421,7 @@ function PortfolioAllocationChart({ holdings, darkMode, displayCurrency = "USD",
   let cum = 0;
   const slices = chartData.map(d => {
     const dash    = (d.pct / 100) * circumference;
-    const offset  = circumference - cum;
+    const offset  = -cum;
     cum += dash;
     return { ...d, dash, offset };
   });
@@ -345,7 +441,7 @@ function PortfolioAllocationChart({ holdings, darkMode, displayCurrency = "USD",
           {slices.map((s, i) => (
             <circle key={i} cx={cx} cy={cy} r={R}
               fill="none" stroke={s.color} strokeWidth={stroke - 2}
-              strokeDasharray={`${s.dash} ${circumference}`}
+              strokeDasharray={`${s.dash} ${Math.max(0, circumference - s.dash)}`}
               strokeDashoffset={s.offset}
               strokeLinecap="butt"
               style={{ transform: "rotate(-90deg)", transformOrigin: `${cx}px ${cy}px` }}
@@ -374,6 +470,18 @@ function PortfolioAllocationChart({ holdings, darkMode, displayCurrency = "USD",
 }
 
 // ---- Add / Edit Stock Modal ----
+// Defined at module level: a component declared inside AddStockModal gets a new identity on every
+// render, which remounts the inputs and drops keyboard focus after each keystroke.
+function PField({ label: lbl, error, children, color }) {
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <label style={{ display: "block", fontSize: 12, color, marginBottom: 5, fontWeight: 600 }}>{lbl}</label>
+      {children}
+      {error && <div style={{ fontSize: 11.5, color: "#EF4444", marginTop: 4 }}>{error}</div>}
+    </div>
+  );
+}
+
 function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency = "USD", usdIlsRate = 3.70 }) {
   const today = todayISO();
   const [form, setForm] = useState({
@@ -384,6 +492,7 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
     buyPrice:     editHolding?.buyPrice     || "",
     fees:         editHolding?.fees         || "",
     currentPrice: editHolding?.currentPrice || "",
+    priceCurrency: editHolding?.priceCurrency || "",
     notes:        editHolding?.notes        || ""
   });
   const [errors, setErrors] = useState({});
@@ -407,13 +516,17 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
   const handleSave = () => {
     if (!validate()) return;
     const cur = form.currency || "USD";
+    const sym = form.symbol.trim().toUpperCase();
+    const pc = form.priceCurrency || (/\.TA$/.test(sym) ? "ILS" : "USD"); // currency the market price is quoted in
     const buyPriceNum = Number(form.buyPrice);
-    const fallbackPrice = cur === "ILS" ? (buyPriceNum / (usdIlsRate || 1)) : buyPriceNum;
+    const r = usdIlsRate || 1;
+    const fallbackPrice = cur === pc ? buyPriceNum : (cur === "ILS" ? buyPriceNum / r : buyPriceNum * r);
 
     onSave({
       id:           editHolding?.id || uid(),
-      symbol:       form.symbol.trim().toUpperCase(),
+      symbol:       sym,
       currency:     cur,
+      priceCurrency: pc,
       buyDate:      form.buyDate,
       quantity:     Number(form.quantity),
       buyPrice:     buyPriceNum,
@@ -424,14 +537,6 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
       lastUpdated:  editHolding?.lastUpdated || null
     });
   };
-
-  const Field = ({ label: lbl, error, children }) => (
-    <div style={{ marginBottom: 12 }}>
-      <label style={{ display: "block", fontSize: 12, color: label, marginBottom: 5, fontWeight: 600 }}>{lbl}</label>
-      {children}
-      {error && <div style={{ fontSize: 11.5, color: "#EF4444", marginTop: 4 }}>{error}</div>}
-    </div>
-  );
 
   return (
     <>
@@ -445,13 +550,13 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
           <button className="st-icon-btn" onClick={onClose}><X size={18} /></button>
         </div>
 
-        <Field label="סימול מניה (Ticker) *" error={errors.symbol}>
+        <PField color={label} label="סימול מניה (Ticker) *" error={errors.symbol}>
           <input className="st-input" placeholder="למשל: AAPL, NVDA, TEVA"
             value={form.symbol} onChange={e => set("symbol", e.target.value.toUpperCase())}
             style={{ textTransform: "uppercase" }}
             autoCapitalize="characters"
           />
-        </Field>
+        </PField>
 
         {/* Currency of Purchase selector */}
         <div style={{ marginBottom: 14 }}>
@@ -482,7 +587,7 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <Field label="כמות מניות *" error={errors.quantity}>
+          <PField color={label} label="כמות מניות *" error={errors.quantity}>
             <input
               className="st-input"
               type="text"
@@ -494,14 +599,14 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
                 if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("quantity", v);
               }}
             />
-          </Field>
-          <Field label="תאריך קנייה *" error={errors.buyDate}>
+          </PField>
+          <PField color={label} label="תאריך קנייה *" error={errors.buyDate}>
             <input className="st-input" type="date" value={form.buyDate} onChange={e => set("buyDate", e.target.value)} />
-          </Field>
+          </PField>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <Field label={`מחיר קנייה למניה (${form.currency === "ILS" ? "₪" : "$"}) *`} error={errors.buyPrice}>
+          <PField color={label} label={`מחיר קנייה למניה (${form.currency === "ILS" ? "₪" : "$"}) *`} error={errors.buyPrice}>
             <input
               className="st-input"
               type="text"
@@ -520,8 +625,8 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
                 {form.currency === "USD" && usdIlsRate ? ` (כ-${fmtCur((Number(form.quantity) * Number(form.buyPrice)) * usdIlsRate, "ILS")})` : ""}
               </div>
             )}
-          </Field>
-          <Field label={`עמלות (${form.currency === "ILS" ? "₪" : "$"})`}>
+          </PField>
+          <PField color={label} label={`עמלות (${form.currency === "ILS" ? "₪" : "$"})`}>
             <input
               className="st-input"
               type="text"
@@ -533,10 +638,10 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
                 if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("fees", v);
               }}
             />
-          </Field>
+          </PField>
         </div>
 
-        <Field label="מחיר שוק נוכחי (ידני – אופציונלי)">
+        <PField color={label} label="מחיר שוק נוכחי (ידני – אופציונלי)">
           <input
             className="st-input"
             type="text"
@@ -548,12 +653,20 @@ function AddStockModal({ onClose, onSave, editHolding, darkMode, defaultCurrency
               if (v === "" || /^[0-9]*\.?[0-9]*$/.test(v)) set("currentPrice", v);
             }}
           />
-        </Field>
+        </PField>
 
-        <Field label="הערות">
+        <PField color={label} label="מטבע מחיר השוק (בו המניה נסחרת)">
+          <select className="st-input" value={form.priceCurrency} onChange={e => set("priceCurrency", e.target.value)}>
+            <option value="">אוטומטי (סימול ‎.TA = שקל, אחרת דולר)</option>
+            <option value="USD">דולר ($)</option>
+            <option value="ILS">שקל (₪) – מניות ת"א</option>
+          </select>
+        </PField>
+
+        <PField color={label} label="הערות">
           <textarea className="st-input" rows={2} placeholder="הערה אישית..."
             value={form.notes} onChange={e => set("notes", e.target.value)} />
-        </Field>
+        </PField>
 
         <button className="st-primary-btn" onClick={handleSave} style={{ marginTop: 6 }}>
           <Check size={18} /> {editHolding ? "שמור שינויים" : "הוסף לתיק"}
@@ -677,9 +790,10 @@ function StockTable({ holdings, onEdit, onInlineEdit, onDelete, darkMode, displa
                         onBlur={() => {
                           if (!escapePressed.current && editingPrice.val && Number(editingPrice.val) > 0) {
                             const inputVal = Number(editingPrice.val);
-                            // Store standard quote in USD
-                            const priceInUSD = displayCurrency === "ILS" ? (inputVal / usdIlsRate) : inputVal;
-                            onInlineEdit({ ...h, currentPrice: priceInUSD });
+                            // the typed price is in the display currency; store it in the stock's quote currency
+                            const pc = h.priceCurrency || "USD";
+                            const native = pc === displayCurrency ? inputVal : (displayCurrency === "ILS" ? inputVal / usdIlsRate : inputVal * usdIlsRate);
+                            onInlineEdit({ id: h.id, currentPrice: native });
                           }
                           escapePressed.current = false;
                           setEditingPrice(null);
@@ -747,6 +861,7 @@ function PortfolioSettingsModal({
 }) {
   const [cur, setCur]           = useState(displayCurrency);
   const [rate, setRate]         = useState(String(usdIlsRate || "3.70"));
+  const [rateEdited, setRateEdited] = useState(false);
   const [fetchingRate, setFetchingRate] = useState(false);
   const [provider, setProvider] = useState(() => localStorage.getItem(PORTFOLIO_API_PROV_K) || "finnhub");
   const [apiKey, setApiKey]     = useState(() => localStorage.getItem(PORTFOLIO_API_KEY_K) || "");
@@ -761,9 +876,11 @@ function PortfolioSettingsModal({
   const handleFetchRate = async () => {
     setFetchingRate(true);
     try {
-      const liveRate = await fetchExchangeRate();
+      const liveRate = await fetchExchangeRate(true);
       if (liveRate) {
         setRate(String(liveRate.toFixed(3)));
+        setRateEdited(false);
+        localStorage.removeItem(PORTFOLIO_RATE_MANUAL_K);
       }
     } catch {}
     setFetchingRate(false);
@@ -779,7 +896,7 @@ function PortfolioSettingsModal({
     setTestResult(null);
     try {
       if (provider === "finnhub") {
-        const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=AAPL&token=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(5000) });
+        const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=AAPL&token=${encodeURIComponent(key)}`, { signal: timeoutSignal(5000) });
         if (!res.ok) throw new Error("שגיאה מהשרת " + res.status);
         const data = await res.json();
         if (data && typeof data.c === "number" && data.c > 0) {
@@ -788,7 +905,7 @@ function PortfolioSettingsModal({
           setTestResult({ ok: false, msg: "המפתח שגוי או שאינו פעיל עדיין" });
         }
       } else if (provider === "alphavantage") {
-        const res = await fetch(`https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=IBM&apikey=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(5000) });
+        const res = await fetch(`https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=IBM&apikey=${encodeURIComponent(key)}`, { signal: timeoutSignal(5000) });
         const data = await res.json();
         if (data?.["Global Quote"]?.["05. price"]) {
           setTestResult({ ok: true, msg: `✅ החיבור הצליח! מחיר IBM: $${data["Global Quote"]["05. price"]}` });
@@ -810,9 +927,10 @@ function PortfolioSettingsModal({
     setDisplayCurrency(cur);
 
     // Save exchange rate
-    const parsedRate = Number(rate) > 0 ? Number(rate) : 3.70;
+    const parsedRate = Number(rate) > 0 ? Number(rate) : APP_CONFIG.fallbackUsdIls;
     localStorage.setItem(PORTFOLIO_RATE_K, String(parsedRate));
     setUsdIlsRate(parsedRate);
+    if (rateEdited) localStorage.setItem(PORTFOLIO_RATE_MANUAL_K, "1");
 
     // Save API config
     localStorage.setItem(PORTFOLIO_API_PROV_K, provider);
@@ -888,7 +1006,7 @@ function PortfolioSettingsModal({
             type="number"
             step="0.01"
             value={rate}
-            onChange={e => setRate(e.target.value)}
+            onChange={e => { setRate(e.target.value); setRateEdited(true); }}
             style={{ fontFamily: "'Roboto Mono', monospace" }}
           />
           <div style={{ fontSize: 11, color: muted, marginTop: 4 }}>
@@ -993,7 +1111,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
   const [showChart, setShowChart]               = useState(true);
   const [confirmDelete, setConfirmDelete]       = useState(null);
   const [displayCurrency, setDisplayCurrency]   = useState(() => localStorage.getItem(PORTFOLIO_CURRENCY_K) || "USD");
-  const [usdIlsRate, setUsdIlsRate]             = useState(() => Number(localStorage.getItem(PORTFOLIO_RATE_K)) || 3.70);
+  const [usdIlsRate, setUsdIlsRate]             = useState(() => Number(localStorage.getItem(PORTFOLIO_RATE_K)) || APP_CONFIG.fallbackUsdIls);
 
   // Background fetch fresh exchange rate
   useEffect(() => {
@@ -1053,10 +1171,10 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
     const updated = await Promise.all(
       snapshot.map(async h => {
         try {
-          const { price, prevClose, fromCache } = await fetchQuote(h.symbol, !silent);
+          const { price, prevClose, currency, fromCache } = await fetchQuote(h.symbol, !silent);
           if (fromCache) results.cached++;
           else results.ok++;
-          return { id: h.id, currentPrice: price, prevClose, lastUpdated: Date.now() };
+          return { id: h.id, currentPrice: price, prevClose, priceCurrency: currency, lastUpdated: Date.now() };
         } catch {
           results.fail.push(h.symbol);
           return null; // null = failed, keep original
@@ -1068,7 +1186,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
     setHoldings(hs => hs.map(h => {
       const fetched = updated.find(u => u && u.id === h.id);
       if (!fetched) return h;
-      return { ...h, currentPrice: fetched.currentPrice, prevClose: fetched.prevClose, lastUpdated: fetched.lastUpdated };
+      return { ...h, currentPrice: fetched.currentPrice, prevClose: fetched.prevClose, priceCurrency: fetched.priceCurrency, lastUpdated: fetched.lastUpdated };
     }));
     setFetching(false);
 
@@ -1092,21 +1210,21 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
   // Add / Save holding
   const handleSave = (holding) => {
     if (editTarget && editTarget.id) {
-      setCached(holding.symbol, holding.currentPrice, holding.prevClose);
+      setCached(holding.symbol, holding.currentPrice, holding.prevClose, holding.priceCurrency);
       setHoldings(hs => hs.map(h => h.id === holding.id ? { ...holding, lastUpdated: Date.now() } : h));
       addToast("✅ המניה עודכנה בהצלחה");
     } else {
       if (holding.currentPrice) {
-        setCached(holding.symbol, holding.currentPrice, holding.prevClose);
+        setCached(holding.symbol, holding.currentPrice, holding.prevClose, holding.priceCurrency);
       }
       setHoldings(hs => [...hs, holding]);
       addToast("✅ המניה נוספה לתיק");
       // Auto-fetch price for newly added holding
       setTimeout(() => {
         fetchQuote(holding.symbol)
-          .then(({ price, prevClose }) => {
+          .then(({ price, prevClose, currency }) => {
             setHoldings(hs => hs.map(h => h.id === holding.id
-              ? { ...h, currentPrice: price, prevClose, lastUpdated: Date.now() }
+              ? { ...h, currentPrice: price, prevClose, priceCurrency: currency, lastUpdated: Date.now() }
               : h
             ));
           })
@@ -1124,10 +1242,12 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
   };
 
   // Inline price update — called directly from StockTable on blur/Enter
-  const handleInlinePriceUpdate = (holding) => {
-    setCached(holding.symbol, holding.currentPrice, holding.prevClose);
-    setHoldings(hs => hs.map(h => h.id === holding.id ? { ...holding, lastUpdated: Date.now() } : h));
-    addToast(`✏️ מחיר ${holding.symbol} עודכן בהצלחה`, "success");
+  const handleInlinePriceUpdate = (patch) => {
+    const h = holdingsRef.current.find(x => x.id === patch.id);
+    if (!h) return;
+    setCached(h.symbol, patch.currentPrice, h.prevClose, h.priceCurrency || "USD");
+    setHoldings(hs => hs.map(x => x.id === patch.id ? { ...x, currentPrice: patch.currentPrice, lastUpdated: Date.now() } : x));
+    addToast(`✏️ מחיר ${h.symbol} עודכן בהצלחה`, "success");
   };
 
   // Delete holding
@@ -1143,11 +1263,11 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
     const headers = ["Symbol","Purchase Currency","Buy Date","Quantity",`Buy Price (${curSym})`,`Fees (${curSym})`,`Current Price (${curSym})`,`Cost Basis (${curSym})`,`Market Value (${curSym})`,`P/L (${curSym})`,"P/L %",`Daily Change (${curSym})`];
     const rows = holdings.map(h => {
       const c = calcHolding(h, displayCurrency, usdIlsRate);
-      return [h.symbol, h.currency || "USD", h.buyDate, h.quantity, c.buyPriceDisp.toFixed(2), h.fees, c.curPriceDisp.toFixed(2),
+      return [h.symbol, h.currency || "USD", h.buyDate, h.quantity, c.buyPriceDisp.toFixed(2), feeToDisplay(h, displayCurrency, usdIlsRate).toFixed(2), c.curPriceDisp.toFixed(2),
               c.costBasis.toFixed(2), c.marketValue.toFixed(2), c.plDollar.toFixed(2),
               c.plPercent.toFixed(2), c.dailyDollar.toFixed(2)];
     });
-    const csv = [headers, ...rows].map(r => r.join(",")).join("\n");
+    const csv = [headers, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement("a");
@@ -1192,6 +1312,7 @@ function PortfolioTrackerPage({ onBackToHome, darkMode, setDarkMode }) {
 
     doc.setFont("helvetica", "normal");
     data.forEach(row => {
+      if (y > 190) { doc.addPage(); y = 20; }
       row.forEach((cell, i) => {
         const x = colW.slice(0, i).reduce((a, b) => a + b, startX);
         doc.text(String(cell), x, y);

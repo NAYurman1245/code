@@ -1,59 +1,65 @@
 function App() {
+      const auth = useContext(AuthContext);
       const [currentPage, setCurrentPage] = useState("landing"); // 'landing' | 'salaries' | 'finances' | 'portfolio'
-      const [darkMode, setDarkMode] = useState(false);
+      const [darkMode, setDarkMode] = useState(() => { try { return localStorage.getItem(DARK_MODE_KEY) === "true"; } catch (e) { return false; } });
       const [shifts, setShifts] = useState([]);
       const [debts, setDebts] = useState([]);
       const [accounts, setAccounts] = useState([]);
       const [savingsGoals, setSavingsGoals] = useState([]);
       const [events, setEvents] = useState([]);
       const [liveShift, setLiveShift] = useState(null);
+      const [taxPercent, setTaxPercent] = useState(0);
       const [loaded, setLoaded] = useState(false);
+
+      const parseStored = (res, fallback) => {
+        try { return res && res.value ? JSON.parse(res.value) : fallback; } catch (e) { return fallback; }
+      };
+
+      // Summary data shown on the landing page. Re-read every time the user comes back to it,
+      // because the sub-apps keep their own state and write straight to storage.
+      const loadSummaryData = async () => {
+        const [sRes, dRes, aRes, sgRes, taxRes] = await Promise.all(
+          [STORAGE_KEY, DEBTS_KEY, ACCOUNTS_KEY, SAVINGS_GOALS_KEY, TAX_KEY].map(k => windowStorage.get(k))
+        );
+        setTaxPercent(Number(taxRes && taxRes.value) || 0);
+        setShifts(parseStored(sRes, []));
+        setDebts(parseStored(dRes, []));
+        setAccounts(parseStored(aRes, []));
+        setSavingsGoals(parseStored(sgRes, []));
+      };
 
       useEffect(() => {
         (async () => {
           try {
             const pageRes = await windowStorage.get(CURRENT_PAGE_KEY);
-            if (pageRes && pageRes.value) setCurrentPage(pageRes.value);
+            if (pageRes && ["landing", "salaries", "finances", "portfolio", "admin"].includes(pageRes.value)) setCurrentPage(pageRes.value);
           } catch(e) {}
-          try {
-            const darkRes = await windowStorage.get(DARK_MODE_KEY);
-            if (darkRes && darkRes.value === "true") setDarkMode(true);
-          } catch(e) {}
-          try {
-            const sRes = await windowStorage.get(STORAGE_KEY);
-            if (sRes && sRes.value) setShifts(JSON.parse(sRes.value));
-          } catch(e) {}
-          try {
-            const dRes = await windowStorage.get(DEBTS_KEY);
-            if (dRes && dRes.value) setDebts(JSON.parse(dRes.value));
-          } catch(e) {}
-          try {
-            const aRes = await windowStorage.get(ACCOUNTS_KEY);
-            if (aRes && aRes.value) setAccounts(JSON.parse(aRes.value));
-          } catch(e) {}
-          try {
-            const sgRes = await windowStorage.get(SAVINGS_GOALS_KEY);
-            if (sgRes && sgRes.value) setSavingsGoals(JSON.parse(sgRes.value));
-          } catch(e) {}
-          try {
-            const evRes = await windowStorage.get("pfh_events");
-            if (evRes && evRes.value) setEvents(JSON.parse(evRes.value));
-          } catch(e) {}
-          try {
-            const lsRes = await windowStorage.get("pfh_liveshift");
-            if (lsRes && lsRes.value) setLiveShift(JSON.parse(lsRes.value));
-          } catch(e) {}
+          try { setEvents(parseStored(await windowStorage.get(EVENTS_KEY), [])); } catch(e) {}
+          try { setLiveShift(parseStored(await windowStorage.get(LIVE_SHIFT_KEY), null)); } catch(e) {}
+          try { await loadSummaryData(); } catch(e) {}
           setLoaded(true);
         })();
       }, []);
 
       useEffect(() => {
-        if (loaded) windowStorage.set("pfh_events", JSON.stringify(events)).catch(()=>{});
+        if (loaded && currentPage === "landing") loadSummaryData().catch(() => {});
+      }, [currentPage, loaded]);
+
+      // pages the admin switched off (or admin-only pages) bounce back to the landing page
+      useEffect(() => {
+        if (!loaded) return;
+        const off = (currentPage === "admin" && !auth.isAdmin) ||
+          (["salaries", "finances", "portfolio"].includes(currentPage) && APP_CONFIG.features[currentPage] === false && !auth.isAdmin);
+        if (off) setCurrentPage("landing");
+      }, [currentPage, loaded, auth.cfgVersion, auth.isAdmin]);
+
+      useEffect(() => {
+        if (loaded) windowStorage.set(EVENTS_KEY, JSON.stringify(events)).catch(()=>{});
       }, [events, loaded]);
       useEffect(() => {
         if (loaded) {
-          if (liveShift) windowStorage.set("pfh_liveshift", JSON.stringify(liveShift)).catch(()=>{});
-          else windowStorage.remove("pfh_liveshift").catch(()=>{});
+          if (liveShift) windowStorage.set(LIVE_SHIFT_KEY, JSON.stringify(liveShift)).catch(()=>{});
+          else windowStorage.remove(LIVE_SHIFT_KEY).catch(()=>{});
         }
       }, [liveShift, loaded]);
 
@@ -64,11 +70,9 @@ function App() {
       }, [currentPage, loaded]);
 
       useEffect(() => {
-        if (loaded) {
-          windowStorage.set(DARK_MODE_KEY, String(darkMode)).catch(() => {});
-          if (darkMode) document.body.classList.add("dark-mode");
-          else document.body.classList.remove("dark-mode");
-        }
+        if (darkMode) document.body.classList.add("dark-mode");
+        else document.body.classList.remove("dark-mode");
+        if (loaded) windowStorage.set(DARK_MODE_KEY, String(darkMode)).catch(() => {});
       }, [darkMode, loaded]);
 
       return (
@@ -91,7 +95,7 @@ function App() {
             }
             .st-fab:active { transform: scale(0.94); }
             .st-fab-timer {
-              position: absolute; bottom: 188px; left: 20px;
+              position: fixed; bottom: 188px; left: max(20px, calc(50% - 210px));
               background: #F59E0B; color: #FFFFFF; border: none; border-radius: 50%; width: 44px; height: 44px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
               box-shadow: 0 4px 12px rgba(245,158,11,0.4); transition: transform .15s ease;
@@ -102,7 +106,7 @@ function App() {
               background: #D9534F; color: #FFFFFF; border: none; border-radius: 50%; width: 56px; height: 56px;
               display: flex; align-items: center; justify-content: center; cursor: pointer;
               box-shadow: 0 8px 20px rgba(217,83,79,0.4); transition: transform .15s ease;
-              animation: st-pulse 2s infinite; position: absolute; bottom: 124px; left: 20px;
+              animation: st-pulse 2s infinite; position: fixed; bottom: 124px; left: max(20px, calc(50% - 210px));
               z-index: 25;
             }
             @keyframes st-pulse {
@@ -226,8 +230,21 @@ function App() {
               debts={debts}
               accounts={accounts}
               savingsGoals={savingsGoals}
+              taxPercent={taxPercent}
               liveShift={liveShift}
               setLiveShift={setLiveShift}
+              announcement={APP_CONFIG.announcement}
+              user={auth.user}
+              isAdmin={auth.isAdmin}
+              onSignOut={auth.signOut}
+            />
+          )}
+
+          {currentPage === "admin" && auth.isAdmin && (
+            <AdminPage
+              onBackToHome={(page) => setCurrentPage(page || "landing")}
+              darkMode={darkMode}
+              setDarkMode={setDarkMode}
             />
           )}
 
@@ -262,4 +279,4 @@ function App() {
       );
     }
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(<App />);
+root.render(<AuthGate><App /></AuthGate>);

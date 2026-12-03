@@ -1,17 +1,18 @@
-function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [], accounts = [], savingsGoals = [], liveShift, setLiveShift }) {
+function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [], accounts = [], savingsGoals = [], taxPercent = 0, liveShift, setLiveShift, announcement, user, isAdmin, onSignOut }) {
       const monthShifts = useMemo(() => {
         const currentYM = `${new Date().getFullYear()}-${pad(new Date().getMonth() + 1)}`;
         return (shifts || []).filter(s => s && s.date && String(s.date).startsWith(currentYM));
       }, [shifts]);
 
+      const { cfgVersion } = useContext(AuthContext);
       const monthlyEarnings = useMemo(() => {
-        return monthShifts.reduce((sum, s) => {
-          const travel = Math.min(Number(s.travel) || 0, 22.6);
-          const mins = Number(s.mins) || 0;
-          const rate = Number(s.rate) || 0;
-          return sum + ((mins / 60) * rate) + travel;
+        const tm = effectiveTravelMap(monthShifts);
+        const gross = monthShifts.reduce((sum, s) => {
+          const travel = tm.has(s) ? tm.get(s) : Math.min(Number(s.travel) || 0, APP_CONFIG.travelCap);
+          return sum + (((Number(s.mins) || 0) / 60) * (Number(s.rate) || 0)) + travel;
         }, 0);
-      }, [monthShifts]);
+        return taxPercent > 0 ? gross * (1 - taxPercent / 100) : gross;
+      }, [monthShifts, taxPercent, cfgVersion]);
 
       const totalOwedByMe = useMemo(() => {
         return (debts || []).filter(d => d && !d.isPaid && d.type === "i_owe").reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
@@ -27,33 +28,14 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
           const raw = localStorage.getItem("portfolio-tracker:holdings");
           if (!raw) return null;
           const holdings = JSON.parse(raw);
-          if (!holdings.length) return null;
+          if (!Array.isArray(holdings) || !holdings.length) return null;
 
           const displayCur = localStorage.getItem("portfolio-tracker:displayCurrency") || "USD";
-          const rate = Number(localStorage.getItem("portfolio-tracker:usdIlsRate")) || 3.70;
+          const rate = Number(localStorage.getItem("portfolio-tracker:usdIlsRate")) || APP_CONFIG.fallbackUsdIls;
 
-          let totalValue = 0, totalCost = 0, totalPL = 0;
-          for (const h of holdings) {
-            const qty       = Number(h.quantity) || 0;
-            const buyPrice  = Number(h.buyPrice) || 0;
-            const fees      = Number(h.fees) || 0;
-            const buyCur    = h.currency || "USD";
-
-            const rawCost = qty * buyPrice + fees;
-            let costBasis = rawCost;
-            if (buyCur === "USD" && displayCur === "ILS") costBasis = rawCost * rate;
-            else if (buyCur === "ILS" && displayCur === "USD") costBasis = rawCost / rate;
-
-            const curPriceUSD = Number(h.currentPrice) || (buyCur === "ILS" ? buyPrice / rate : buyPrice);
-            let val = qty * curPriceUSD;
-            if (displayCur === "ILS") val = val * rate;
-
-            totalValue += val;
-            totalCost  += costBasis;
-            totalPL    += (val - costBasis);
-          }
-          const plPct = totalCost > 0 ? (totalPL / totalCost) * 100 : 0;
-          return { totalValue, totalPL, plPct, count: holdings.length, displayCur };
+          // single source of truth: same calculation engine as the portfolio page
+          const { totalValue, totalPL, totalPLPct } = calcPortfolio(holdings, displayCur, rate);
+          return { totalValue, totalPL, plPct: totalPLPct, count: holdings.length, displayCur };
         } catch { return null; }
       }, []);
 
@@ -86,6 +68,24 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
               </button>
             </div>
 
+            {/* Admin announcement */}
+            {announcement && announcement.text && (
+              <div style={{ background: announcement.level === "warn" ? (darkMode ? "#4A3410" : "#FFF5E6") : announcement.level === "success" ? (darkMode ? "#12372F" : "#E8F8F2") : (darkMode ? "#172B54" : "#EEF4FF"), border: `1px solid ${announcement.level === "warn" ? "#F59E0B" : announcement.level === "success" ? "#059669" : "#3B82F6"}`, color: darkMode ? "#F8FAFC" : "#0F172A", borderRadius: 14, padding: "10px 14px", fontSize: 13.5, marginBottom: 16, lineHeight: 1.5 }}>
+                📢 {announcement.text}
+              </div>
+            )}
+
+            {/* Signed-in user row */}
+            {user && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 16, fontSize: 12.5, color: darkMode ? "#94A3B8" : "#64748B" }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>מחובר: {user.email}</span>
+                <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                  {isAdmin && <button className="st-chip" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => onNavigate("admin")}>⚙️ ניהול</button>}
+                  <button className="st-chip" style={{ padding: "4px 10px", fontSize: 12 }} onClick={onSignOut}>התנתק</button>
+                </span>
+              </div>
+            )}
+
             <LiveTimerWidget liveShift={liveShift} darkMode={darkMode} navigateToSalaries={onNavigate} />
 
             {/* Quick Hero Banner */}
@@ -114,7 +114,7 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
               {/* Quick glance metrics */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 18, paddingTop: 16, borderTop: `1px dashed ${darkMode ? '#254179' : '#C7D8FD'}` }}>
                 <div>
-                  <div style={{ fontSize: 11, color: darkMode ? '#93C5FD' : '#1E40AF' }}>משכורת החודש</div>
+                  <div style={{ fontSize: 11, color: darkMode ? '#93C5FD' : '#1E40AF' }}>{taxPercent > 0 ? "משכורת החודש (נטו משוער)" : "משכורת החודש (ברוטו)"}</div>
                   <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 15, color: darkMode ? '#FBBF24' : '#0D2C8A' }}>
                     {fmtMoney(monthlyEarnings)}
                   </div>
@@ -138,6 +138,7 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
             <div style={{ display: "flex", flexDirection: "column", gap: 16, flex: 1 }}>
               
               {/* BUTTON 1: ניהול משכורות */}
+              {(APP_CONFIG.features.salaries !== false || isAdmin) && (
               <div 
                 onClick={() => onNavigate("salaries")}
                 className="st-landing-card"
@@ -184,8 +185,10 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                   <span className="st-tag">🎯 יעדים ומס</span>
                 </div>
               </div>
+              )}
 
               {/* BUTTON 2: ניהול כספים */}
+              {(APP_CONFIG.features.finances !== false || isAdmin) && (
               <div 
                 onClick={() => onNavigate("finances")}
                 className="st-landing-card"
@@ -232,8 +235,10 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                   <span className="st-tag" style={{ color: "#059669" }}>🏦 יתרות ושווי</span>
                 </div>
               </div>
+              )}
 
               {/* BUTTON 3: ניהול תיק השקעות */}
+              {(APP_CONFIG.features.portfolio !== false || isAdmin) && (
               <div 
                 onClick={() => onNavigate("portfolio")}
                 className="st-landing-card"
@@ -304,7 +309,7 @@ function LandingPage({ onNavigate, darkMode, setDarkMode, shifts = [], debts = [
                   <span className="st-tag" style={{ color: "#1435A9" }}>💰 ר/ה אוטומטי</span>
                 </div>
               </div>
-
+              )}
             </div>
 
             {/* Footer info */}

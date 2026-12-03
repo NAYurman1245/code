@@ -51,6 +51,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
       const [activeGoalForDeposit, setActiveGoalForDeposit] = useState(null);
       const [depositAmount, setDepositAmount] = useState("");
       const [depositType, setDepositType] = useState("deposit"); // 'deposit' | 'withdraw'
+      const [depositAccountId, setDepositAccountId] = useState("");
 
       const [txModalOpen, setTxModalOpen] = useState(false);
       const [txForm, setTxForm] = useState(emptyTransactionForm());
@@ -86,11 +87,6 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
             if (aRes && aRes.value) {
               const loadedAccs = JSON.parse(aRes.value);
               setAccounts(loadedAccs.map((a, idx) => ({ ...a, id: a.id || `acc_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}` })));
-            } else {
-              setAccounts([
-                { id: "acc1", name: "חשבון עו״ש", type: "bank", balance: 5000, notes: "בנק עיקרי" },
-                { id: "acc2", name: "ארנק מזומן", type: "cash", balance: 350, notes: "מזומן בארנק" }
-              ]);
             }
           } catch(e) {}
           try {
@@ -98,11 +94,6 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
             if (sRes && sRes.value) {
               const loadedGoals = JSON.parse(sRes.value);
               setSavingsGoals(loadedGoals.map((g, idx) => ({ ...g, id: g.id || `goal_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}` })));
-            } else {
-              setSavingsGoals([
-                { id: "sg1", name: "חופשה בחו״ל", targetAmount: 8000, currentAmount: 3500, icon: "✈️", color: "#1435A9", targetDate: "2026-10-01", notes: "כרטיסי טיסה ומלון" },
-                { id: "sg2", name: "קרן ביטחון", targetAmount: 15000, currentAmount: 9000, icon: "🛡️", color: "#00897B", targetDate: "", notes: "חיסכון לביטחון אישי" }
-              ]);
             }
           } catch(e) {}
           try {
@@ -246,7 +237,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         if (debtForm.id) {
           setDebts(prev => prev.map(d => d.id === debtForm.id ? payload : d));
         } else {
-          setDebts(prev => [{ ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), isPaid: false }, ...prev]);
+          setDebts(prev => [{ ...payload, id: newId(), isPaid: false }, ...prev]);
         }
         setDebtModalOpen(false);
       }
@@ -255,13 +246,13 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         if (!splitBillForm.amount || !splitBillForm.names.trim()) return;
         const total = Number(splitBillForm.amount);
         const peopleCount = Number(splitBillForm.peopleCount);
-        if (total <= 0 || peopleCount <= 1) return;
+        if (!(total > 0) || !(peopleCount >= 2)) return;
         
-        const eachPays = total / peopleCount;
+        const eachPays = Math.round((total / peopleCount) * 100) / 100;
         const names = splitBillForm.names.split(',').map(n => n.trim()).filter(Boolean);
         
-        const newDebts = names.map(name => ({
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        const newDebts = names.map((name, i) => ({
+          id: newId() + i,
           type: "they_owe_me",
           person: name,
           amount: eachPays,
@@ -290,55 +281,54 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         const amt = Number(debt.amount) || 0;
 
         if (debt.isPaid) {
-          // Reopen debt -> revert balance changes
-          setDebts(prev => prev.map(d => {
-            if (d.id === id) return { ...d, isPaid: false, paidDate: null };
-            return d;
-          }));
+          // Reopen: reverse on the SAME account the payment went to and remove the transaction it created
+          const revertAmt = Number(debt.paidAmount) || amt;
+          const accId = debt.paidAccountId;
+          const txId = debt.paidTxId;
+
+          setDebts(prev => prev.map(d => (
+            d.id === id ? { ...d, isPaid: false, paidDate: null, paidAccountId: null, paidTxId: null, paidAmount: null } : d
+          )));
 
           setAccounts(prev => {
             const { primaryAcc, updatedList } = getOrCreatePrimaryAccount(prev);
-            return updatedList.map(a => {
-              if (a.id === primaryAcc.id) {
-                // If it was they_owe_me, it had added money, so reopening removes it
-                // If it was i_owe, it had deducted money, so reopening adds it back
-                const delta = debt.type === "they_owe_me" ? -amt : amt;
-                return { ...a, balance: (Number(a.balance) || 0) + delta };
-              }
-              return a;
-            });
+            const targetId = (accId && updatedList.some(a => a.id === accId)) ? accId : primaryAcc.id;
+            // they_owe_me: the repayment had added money -> remove it; i_owe: it had deducted -> give it back
+            const delta = debt.type === "they_owe_me" ? -revertAmt : revertAmt;
+            return updatedList.map(a => (
+              a.id === targetId ? { ...a, balance: (Number(a.balance) || 0) + delta } : a
+            ));
           });
+
+          if (txId) setTransactions(prev => prev.filter(t => t.id !== txId));
 
           setDepositSuccessMsg(`✓ החוב של ${debt.person} נפתח מחדש והסכום הכללי עודכן בהתאם`);
           setTimeout(() => setDepositSuccessMsg(""), 3500);
         } else {
-          // Marking as paid -> IMMEDIATELY add or deduct money!
-          setDebts(prev => prev.map(d => {
-            if (d.id === id) return { ...d, isPaid: true, paidDate: todayISO() };
-            return d;
-          }));
+          const { primaryAcc } = getOrCreatePrimaryAccount(accounts);
+          const txId = newId();
+
+          setDebts(prev => prev.map(d => (
+            d.id === id ? { ...d, isPaid: true, paidDate: todayISO(), paidAccountId: primaryAcc.id, paidTxId: txId, paidAmount: amt } : d
+          )));
 
           setAccounts(prev => {
-            const { primaryAcc, updatedList } = getOrCreatePrimaryAccount(prev);
-            return updatedList.map(a => {
-              if (a.id === primaryAcc.id) {
-                // they_owe_me: someone returned money to me -> balance increases!
-                // i_owe: I paid my debt to someone -> balance decreases!
-                const delta = debt.type === "they_owe_me" ? amt : -amt;
-                return { ...a, balance: (Number(a.balance) || 0) + delta };
-              }
-              return a;
-            });
+            const { primaryAcc: acc, updatedList } = getOrCreatePrimaryAccount(prev);
+            // they_owe_me: someone returned money to me -> balance increases; i_owe: I paid -> balance decreases
+            const delta = debt.type === "they_owe_me" ? amt : -amt;
+            return updatedList.map(a => (
+              a.id === acc.id ? { ...a, balance: (Number(a.balance) || 0) + delta } : a
+            ));
           });
 
-          // Register transaction
           const txn = {
-            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            id: txId,
             type: debt.type === "they_owe_me" ? "income" : "expense",
             amount: amt,
             category: debt.type === "they_owe_me" ? "החזר חוב" : "תשלום חוב",
-            description: `${debt.type === "they_owe_me" ? "החזר חוב מ" : "תשלום חוב ל"}${debt.person || "לא ידוע"}`,
-            date: todayISO()
+            title: `${debt.type === "they_owe_me" ? "החזר חוב מ" : "תשלום חוב ל"}${debt.person || "לא ידוע"}`,
+            date: todayISO(),
+            accountId: primaryAcc.id
           };
           setTransactions(prev => [txn, ...prev]);
 
@@ -371,8 +361,11 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         if (!partialDebtTarget) return;
         const debt = partialDebtTarget;
         const currentAmt = Number(debt.amount) || 0;
-        const returnAmt = Number(partialDebtAmount) || 0;
+        const returnAmt = Math.min(Number(partialDebtAmount) || 0, currentAmt); // can't repay more than is owed
         if (returnAmt <= 0) return;
+        const partialTxId = newId();
+        const { primaryAcc: partialPrimary } = getOrCreatePrimaryAccount(accounts);
+        const partialAccId = partialDebtAccountId || partialPrimary.id;
 
         const isFullRepay = returnAmt >= currentAmt;
         const newDebtAmount = Math.max(0, currentAmt - returnAmt);
@@ -381,7 +374,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         setDebts(prev => prev.map(d => {
           if (d.id === debt.id) {
             if (isFullRepay) {
-              return { ...d, isPaid: true, paidDate: todayISO() };
+              return { ...d, isPaid: true, paidDate: todayISO(), paidAccountId: partialAccId, paidTxId: partialTxId, paidAmount: returnAmt };
             } else {
               const prevNotes = d.notes ? `${d.notes} · ` : "";
               return { 
@@ -412,11 +405,12 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
         // Register transaction
         const txn = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          id: partialTxId,
+          accountId: partialAccId,
           type: debt.type === "they_owe_me" ? "income" : "expense",
           amount: returnAmt,
           category: debt.type === "they_owe_me" ? "החזר חוב חלקי" : "תשלום חוב חלקי",
-          description: `${debt.type === "they_owe_me" ? "החזר חלקי מ" : "תשלום חלקי ל"}${debt.person || "לא ידוע"} (${fmtMoney(returnAmt)})`,
+          title: `${debt.type === "they_owe_me" ? "החזר חלקי מ" : "תשלום חלקי ל"}${debt.person || "לא ידוע"} (${fmtMoney(returnAmt)})`,
           date: todayISO()
         };
         setTransactions(prev => [txn, ...prev]);
@@ -457,12 +451,13 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         });
 
         const txn = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          id: newId(),
           type: directBalanceType,
           amount: amt,
           category: directBalanceType === "income" ? "הכנסה" : "הוצאה",
-          description: directBalanceNote.trim() || (directBalanceType === "income" ? "הוספה לסכום הכללי" : "הפחתה מהסכום הכללי"),
-          date: todayISO()
+          title: directBalanceNote.trim() || (directBalanceType === "income" ? "הוספה לסכום הכללי" : "הפחתה מהסכום הכללי"),
+          date: todayISO(),
+          accountId: getOrCreatePrimaryAccount(accounts).primaryAcc.id
         };
         setTransactions(prev => [txn, ...prev]);
 
@@ -496,11 +491,11 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
         // Register transaction
         const txn = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          id: newId(),
           type: quickDepositForm.type,
           amount: amt,
           category: quickDepositForm.type === "income" ? "הכנסה" : "הוצאה",
-          description: quickDepositForm.note.trim() || (quickDepositForm.type === "income" ? "הפקדה לחשבון" : "משיכה מחשבון"),
+          title: quickDepositForm.note.trim() || (quickDepositForm.type === "income" ? "הפקדה לחשבון" : "משיכה מחשבון"),
           date: todayISO(),
           accountId: quickDepositForm.accountId
         };
@@ -562,7 +557,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         if (savingsForm.id) {
           setSavingsGoals(prev => prev.map(g => g.id === savingsForm.id ? payload : g));
         } else {
-          setSavingsGoals(prev => [...prev, { ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }]);
+          setSavingsGoals(prev => [...prev, { ...payload, id: newId() }]);
         }
         setSavingsModalOpen(false);
       }
@@ -577,23 +572,47 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
       function openDepositModal(g, type = "deposit") {
         setActiveGoalForDeposit(g);
         setDepositType(type);
+        setDepositAccountId(accounts.length ? getOrCreatePrimaryAccount(accounts).primaryAcc.id : "");
         setDepositAmount("");
         setDepositModalOpen(true);
       }
 
       function submitDepositWithdraw() {
         if (!activeGoalForDeposit || !depositAmount) return;
-        const amt = Number(depositAmount) || 0;
+        const requested = Number(depositAmount) || 0;
+        if (requested <= 0) return;
+
+        const goal = savingsGoals.find(g => g.id === activeGoalForDeposit.id);
+        if (!goal) return;
+        const current = Number(goal.currentAmount) || 0;
+        const isDeposit = depositType === "deposit";
+        const amt = isDeposit ? requested : Math.min(requested, current); // can't withdraw more than the goal holds
         if (amt <= 0) return;
 
-        setSavingsGoals(prev => prev.map(g => {
-          if (g.id === activeGoalForDeposit.id) {
-            const current = Number(g.currentAmount) || 0;
-            const newAmount = depositType === "deposit" ? (current + amt) : Math.max(0, current - amt);
-            return { ...g, currentAmount: newAmount };
-          }
-          return g;
-        }));
+        const acc = depositAccountId ? accounts.find(a => a.id === depositAccountId) : null;
+        if (isDeposit && acc && (Number(acc.balance) || 0) < amt) {
+          if (!window.confirm(`ביתרת "${acc.name}" יש רק ${fmtMoney(acc.balance)}. להמשיך בכל זאת?`)) return;
+        }
+
+        setSavingsGoals(prev => prev.map(g => (
+          g.id === goal.id ? { ...g, currentAmount: isDeposit ? current + amt : Math.max(0, current - amt) } : g
+        )));
+
+        if (acc) {
+          // money moves between the account and the goal, so net worth stays the same
+          setAccounts(prev => prev.map(a => (
+            a.id === acc.id ? { ...a, balance: (Number(a.balance) || 0) + (isDeposit ? -amt : amt) } : a
+          )));
+          setTransactions(prev => [{
+            id: newId(),
+            title: `${isDeposit ? "הפקדה לקופה" : "משיכה מקופה"}: ${goal.name}`,
+            amount: amt,
+            type: isDeposit ? "expense" : "income",
+            category: "חיסכון",
+            date: todayISO(),
+            accountId: acc.id
+          }, ...prev]);
+        }
         setDepositModalOpen(false);
       }
 
@@ -634,7 +653,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         if (accountForm.id) {
           setAccounts(prev => prev.map(a => a.id === accountForm.id ? payload : a));
         } else {
-          setAccounts(prev => [...prev, { ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }]);
+          setAccounts(prev => [...prev, { ...payload, id: newId() }]);
         }
         setAccountModalOpen(false);
       }
@@ -657,10 +676,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
       function submitRedeemVoucher() {
         if (!activeVoucherForRedeem || !redeemAmount) return;
-        const amt = Number(redeemAmount) || 0;
-        if (amt <= 0) return;
-
         const currentBal = Number(activeVoucherForRedeem.balance) || 0;
+        const amt = Math.min(Number(redeemAmount) || 0, currentBal); // never log more than the voucher holds
+        if (amt <= 0) return;
         const newBal = Math.max(0, currentBal - amt);
 
         setAccounts(prev => prev.map(a => {
@@ -676,13 +694,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
         if (redeemLogTx) {
           const newTx = {
-            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+            id: newId(),
             title: `מימוש שובר: ${activeVoucherForRedeem.name}`,
             amount: amt,
             type: "expense",
             category: "קניות / שוברים",
             date: todayISO(),
-            notes: redeemNotes || `מימוש מתוך שובר (${activeVoucherForRedeem.name})`
+            notes: redeemNotes || `מימוש מתוך שובר (${activeVoucherForRedeem.name})`,
+            accountId: activeVoucherForRedeem.id
           };
           setTransactions(prev => [newTx, ...prev]);
         }
@@ -695,11 +714,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
       // Handlers for Salary Deposit
       function calculateMonthNetEarnings(ym, shiftsList, taxPct = 0) {
         const list = (shiftsList || []).filter(s => s && s.date && String(s.date).startsWith(ym));
+        const tm = effectiveTravelMap(list);
         const gross = list.reduce((sum, s) => {
-          const travel = Math.min(Number(s.travel) || 0, 22.6);
-          const mins = Number(s.mins) || 0;
-          const rate = Number(s.rate) || 0;
-          return sum + ((mins / 60) * rate) + travel;
+          const travel = tm.has(s) ? tm.get(s) : Math.min(Number(s.travel) || 0, APP_CONFIG.travelCap);
+          return sum + (((Number(s.mins) || 0) / 60) * (Number(s.rate) || 0)) + travel;
         }, 0);
         const net = taxPct > 0 ? gross * (1 - taxPct / 100) : gross;
         return Math.round(net);
@@ -731,6 +749,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         const targetAcc = accounts.find(a => a.id === salaryDepositAccountId);
         if (!targetAcc) return;
 
+        {
+          const [yy, mm] = salaryDepositMonth.split("-").map(Number);
+          const dupTitle = `משכורת ${HE_MONTHS[mm - 1] || salaryDepositMonth} ${yy}`;
+          if (transactions.some(t => t.category === "משכורת" && (t.title || t.description) === dupTitle)) {
+            if (!window.confirm("כבר הופקד שכר לחודש הזה. להפקיד שוב?")) return;
+          }
+        }
+
         setAccounts(prev => prev.map(a => {
           if (a.id === salaryDepositAccountId) {
             return { ...a, balance: (Number(a.balance) || 0) + amt };
@@ -741,13 +767,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
         const [y, m] = salaryDepositMonth.split("-").map(Number);
         const monthName = HE_MONTHS[m - 1] || salaryDepositMonth;
         const newTx = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          id: newId(),
           title: `משכורת ${monthName} ${y}`,
           amount: amt,
           type: "income",
           category: "משכורת",
           date: salaryDepositDate || todayISO(),
-          notes: salaryDepositNotes || `הפקדת שכר ממשמרות ל${targetAcc.name}`
+          notes: salaryDepositNotes || `הפקדת שכר ממשמרות ל${targetAcc.name}`,
+          accountId: targetAcc.id
         };
         setTransactions(prev => [newTx, ...prev]);
 
@@ -758,7 +785,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
       // Handlers for Transactions
       function openAddTransaction(type = "expense") {
-        setTxForm({ ...emptyTransactionForm(), type });
+        const { primaryAcc } = getOrCreatePrimaryAccount(accounts);
+        setTxForm({ ...emptyTransactionForm(), type, accountId: accounts.length ? primaryAcc.id : "" });
         setTxModalOpen(true);
       }
 
@@ -770,15 +798,27 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
           amount: Number(txForm.amount) || 0
         };
 
+        if (!txForm.id && payload.accountId && payload.amount > 0) {
+          const delta = payload.type === "income" ? payload.amount : -payload.amount;
+          setAccounts(prev => prev.map(a => a.id === payload.accountId ? { ...a, balance: (Number(a.balance) || 0) + delta } : a));
+        } else if (!txForm.id) {
+          payload.accountId = "";
+        }
         if (txForm.id) {
           setTransactions(prev => prev.map(t => t.id === txForm.id ? payload : t));
         } else {
-          setTransactions(prev => [{ ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, ...prev]);
+          setTransactions(prev => [{ ...payload, id: newId() }, ...prev]);
         }
         setTxModalOpen(false);
       }
 
       function deleteTransaction(id, index) {
+        const tx = id ? transactions.find(t => t.id === id) : transactions[index];
+        if (tx && tx.accountId && accounts.some(a => a.id === tx.accountId)) {
+          if (!window.confirm("מחיקת התנועה תחזיר את הסכום ליתרת החשבון שבו נרשמה. להמשיך?")) return;
+          const delta = tx.type === "income" ? -(Number(tx.amount) || 0) : (Number(tx.amount) || 0);
+          setAccounts(prev => prev.map(a => a.id === tx.accountId ? { ...a, balance: (Number(a.balance) || 0) + delta } : a));
+        }
         setTransactions(prev => {
           if (id) return prev.filter(t => t.id !== id);
           return prev.filter((_, idx) => idx !== index);
@@ -941,7 +981,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               {subView === "debts" && (
                 <div className="st-view-animate" key="debts-tab">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                       חובות לאנשים והלוואות
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
@@ -989,7 +1029,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 800, fontSize: 20, color: darkMode ? "#68D3C6" : "#00796B" }}>
                         {fmtMoney(totalTheyOweMe)}
                       </div>
-                      <div style={{ fontSize: 11, color: darkMode ? "#8B8F96" : "#6B7280", marginTop: 2 }}>
+                      <div style={{ fontSize: 11, color: darkMode ? "#94A3B8" : "#6B7280", marginTop: 2 }}>
                         {(debts || []).filter(d => !d.isPaid && d.type === "they_owe_me").length} חובות פתוחים
                       </div>
                     </div>
@@ -1019,7 +1059,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 800, fontSize: 20, color: "#D9534F" }}>
                         {fmtMoney(totalIOwe)}
                       </div>
-                      <div style={{ fontSize: 11, color: darkMode ? "#8B8F96" : "#6B7280", marginTop: 2 }}>
+                      <div style={{ fontSize: 11, color: darkMode ? "#94A3B8" : "#6B7280", marginTop: 2 }}>
                         {(debts || []).filter(d => !d.isPaid && d.type === "i_owe").length} חובות פתוחים
                       </div>
                     </div>
@@ -1028,7 +1068,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   {/* Search & Sort Controls */}
                   <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                     <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center" }}>
-                      <div style={{ position: "absolute", right: 10, pointerEvents: "none", color: darkMode ? "#8B8F96" : "#9AA1AC", display: "flex" }}>
+                      <div style={{ position: "absolute", right: 10, pointerEvents: "none", color: darkMode ? "#94A3B8" : "#64748B", display: "flex" }}>
                         <Search size={16} />
                       </div>
                       <input
@@ -1048,7 +1088,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             background: "transparent",
                             border: "none",
                             cursor: "pointer",
-                            color: darkMode ? "#8B8F96" : "#9AA1AC",
+                            color: darkMode ? "#94A3B8" : "#64748B",
                             padding: 2,
                             display: "flex"
                           }}
@@ -1087,7 +1127,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                         <div style={{ fontSize: 13, fontWeight: 800, color: "#25D366", marginBottom: 2 }}>
                           💬 {debtsNeedingReminder.length} חובות ממתינים לתזכורת
                         </div>
-                        <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                        <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#6B7280' }}>
                           באיחור, יעד קרוב, או לא נשלחה תזכורת זמן רב
                         </div>
                       </div>
@@ -1173,8 +1213,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                           <div 
                             key={d.id || index}
                             style={{
-                              background: darkMode ? "#25262B" : "#FFFFFF",
-                              border: `1.5px solid ${d.isPaid ? (darkMode ? '#333438' : '#EEE9DE') : (isIOwe ? (darkMode ? '#5C2828' : '#FCD8D8') : (darkMode ? '#1B4742' : '#C5EDE7'))}`,
+                              background: darkMode ? "#17233D" : "#FFFFFF",
+                              border: `1.5px solid ${d.isPaid ? (darkMode ? '#22314E' : '#E2E8F0') : (isIOwe ? (darkMode ? '#5C2828' : '#FCD8D8') : (darkMode ? '#1B4742' : '#C5EDE7'))}`,
                               borderRadius: 16,
                               padding: "14px 16px",
                               opacity: d.isPaid ? 0.65 : 1,
@@ -1190,8 +1230,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                   width: 36,
                                   height: 36,
                                   borderRadius: 10,
-                                  background: d.isPaid ? (darkMode ? '#333438' : '#F0ECE1') : (isIOwe ? 'rgba(217,83,79,0.15)' : 'rgba(0,137,123,0.15)'),
-                                  color: d.isPaid ? (darkMode ? '#8B8F96' : '#9AA1AC') : (isIOwe ? '#D9534F' : '#00897B'),
+                                  background: d.isPaid ? (darkMode ? '#22314E' : '#F0ECE1') : (isIOwe ? 'rgba(217,83,79,0.15)' : 'rgba(0,137,123,0.15)'),
+                                  color: d.isPaid ? (darkMode ? '#94A3B8' : '#64748B') : (isIOwe ? '#D9534F' : '#00897B'),
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "center"
@@ -1199,10 +1239,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                   {isIOwe ? <ArrowUpRight size={18} /> : <ArrowDownLeft size={18} />}
                                 </div>
                                 <div>
-                                  <div style={{ fontWeight: 800, fontSize: 16, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                                  <div style={{ fontWeight: 800, fontSize: 16, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                                     {d.person}
                                   </div>
-                                  <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                                  <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B' }}>
                                     {isIOwe ? "אני חייב לו/לה" : "חייב/ת לי"} · {d.date ? dateLabel(d.date) : ""}
                                     {d.phone ? ` · 📱 ${d.phone}` : ""}
                                   </div>
@@ -1212,7 +1252,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                     </div>
                                   )}
                                   {d.lastRemindedAt && (
-                                    <div style={{ fontSize: 11, color: darkMode ? '#6B7280' : '#9AA1AC', marginTop: 2 }}>
+                                    <div style={{ fontSize: 11, color: darkMode ? '#6B7280' : '#64748B', marginTop: 2 }}>
                                       תזכורת אחרונה: {formatDueDateHebrew(d.lastRemindedAt)}
                                     </div>
                                   )}
@@ -1229,7 +1269,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                   fontFamily: "'Roboto Mono', monospace",
                                   fontWeight: 800,
                                   fontSize: 18,
-                                  color: d.isPaid ? (darkMode ? '#8B8F96' : '#9AA1AC') : (isIOwe ? '#D9534F' : '#00897B')
+                                  color: d.isPaid ? (darkMode ? '#94A3B8' : '#64748B') : (isIOwe ? '#D9534F' : '#00897B')
                                 }}>
                                   {fmtMoney(d.amount)}
                                 </div>
@@ -1243,7 +1283,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
                             {d.notes && (
                               <div style={{
-                                background: darkMode ? "#1F2024" : "#F9F8F5",
+                                background: darkMode ? "#0F172A" : "#F1F5F9",
                                 padding: "8px 12px",
                                 borderRadius: 10,
                                 fontSize: 13,
@@ -1255,14 +1295,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                               </div>
                             )}
 
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, paddingTop: 8, borderTop: `1px solid ${darkMode ? '#333438' : '#F0ECE1'}` }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, paddingTop: 8, borderTop: `1px solid ${darkMode ? '#22314E' : '#F0ECE1'}` }}>
                               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                 {!d.isPaid && (
                                   <button
                                     onClick={() => openPartialDebtPayment(d)}
                                     style={{
                                       background: darkMode ? "#1E2F39" : "#EAF4F8",
-                                      color: "#4C7A92",
+                                      color: "#1435A9",
                                       border: `1px solid ${darkMode ? "#2A4B5C" : "#B8DCE8"}`,
                                       borderRadius: 8,
                                       padding: "6px 9px",
@@ -1283,8 +1323,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                 <button
                                   onClick={() => toggleDebtPaid(d.id)}
                                   style={{
-                                    background: d.isPaid ? (darkMode ? "#333438" : "#E4E0D6") : (darkMode ? "#1B4742" : "#E6F6F4"),
-                                    color: d.isPaid ? (darkMode ? "#E4E5E9" : "#1E2430") : "#00897B",
+                                    background: d.isPaid ? (darkMode ? "#22314E" : "#E2E8F0") : (darkMode ? "#1B4742" : "#E6F6F4"),
+                                    color: d.isPaid ? (darkMode ? "#F8FAFC" : "#0F172A") : "#00897B",
                                     border: "none",
                                     borderRadius: 8,
                                     padding: "6px 9px",
@@ -1347,16 +1387,16 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                 <div className="st-view-animate" key="savings-tab">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
                     <div>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                         קופות חיסכון ויעדים
                       </div>
-                      <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                      <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B' }}>
                         מעקב יעדים אישיים, הפקדות וחיסכון עתידי
                       </div>
                     </div>
                     <button 
                       className="st-primary-btn" 
-                      style={{ width: "auto", padding: "8px 14px", fontSize: 13, background: "#E8952E" }}
+                      style={{ width: "auto", padding: "8px 14px", fontSize: 13, background: "#D97706" }}
                       onClick={openAddSavingsGoal}
                     >
                       <Plus size={16} /> יעד חדש
@@ -1376,14 +1416,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                         const pct = Math.min(100, Math.round((current / target) * 100));
                         const isCompleted = current >= target;
                         const remaining = Math.max(0, target - current);
-                        const goalColor = g.color || "#E8952E";
+                        const goalColor = g.color || "#D97706";
 
                         return (
                           <div 
                             key={g.id || index}
                             style={{
-                              background: darkMode ? "#25262B" : "#FFFFFF",
-                              border: `2px solid ${isCompleted ? '#00897B' : (darkMode ? '#3A3B40' : '#EEE9DE')}`,
+                              background: darkMode ? "#17233D" : "#FFFFFF",
+                              border: `2px solid ${isCompleted ? '#00897B' : (darkMode ? '#334155' : '#E2E8F0')}`,
                               borderRadius: 18,
                               padding: "16px 18px",
                               display: "flex",
@@ -1427,10 +1467,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                   {g.icon || "🎯"}
                                 </div>
                                 <div>
-                                  <div style={{ fontWeight: 800, fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                                  <div style={{ fontWeight: 800, fontSize: 17, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                                     {g.name}
                                   </div>
-                                  <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                                  <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B' }}>
                                     {g.targetDate ? `מועד יעד: ${g.targetDate}` : "ללא הגבלת זמן"}
                                   </div>
                                 </div>
@@ -1454,10 +1494,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             {/* Progress bar */}
                             <div>
                               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 6 }}>
-                                <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>
-                                  נצבר: <b style={{ fontFamily: "'Roboto Mono', monospace", color: darkMode ? '#E4E5E9' : '#1E2430' }}>{fmtMoney(current)}</b>
+                                <span style={{ color: darkMode ? '#94A3B8' : '#6B7280' }}>
+                                  נצבר: <b style={{ fontFamily: "'Roboto Mono', monospace", color: darkMode ? '#F8FAFC' : '#0F172A' }}>{fmtMoney(current)}</b>
                                 </span>
-                                <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                                <span style={{ color: darkMode ? '#94A3B8' : '#6B7280' }}>
                                   יעד: <b style={{ fontFamily: "'Roboto Mono', monospace", color: goalColor }}>{fmtMoney(target)}</b>
                                 </span>
                               </div>
@@ -1465,7 +1505,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                               <div style={{
                                 height: 10,
                                 width: "100%",
-                                background: darkMode ? "#333438" : "#EBE7DD",
+                                background: darkMode ? "#22314E" : "#EBE7DD",
                                 borderRadius: 8,
                                 overflow: "hidden"
                               }}>
@@ -1479,15 +1519,15 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                               </div>
 
                               {!isCompleted && (
-                                <div style={{ fontSize: 11.5, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 4, textAlign: "left" }}>
-                                  נשאר לחסוך: <b style={{ color: darkMode ? '#E4E5E9' : '#1E2430' }}>{fmtMoney(remaining)}</b>
+                                <div style={{ fontSize: 11.5, color: darkMode ? '#94A3B8' : '#64748B', marginTop: 4, textAlign: "left" }}>
+                                  נשאר לחסוך: <b style={{ color: darkMode ? '#F8FAFC' : '#0F172A' }}>{fmtMoney(remaining)}</b>
                                 </div>
                               )}
                             </div>
 
                             {g.notes && (
                               <div style={{
-                                background: darkMode ? "#1F2024" : "#F9F8F5",
+                                background: darkMode ? "#0F172A" : "#F1F5F9",
                                 padding: "6px 10px",
                                 borderRadius: 8,
                                 fontSize: 12,
@@ -1498,7 +1538,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             )}
 
                             {/* Goal Action Buttons */}
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: `1px solid ${darkMode ? '#333438' : '#F0ECE1'}` }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: `1px solid ${darkMode ? '#22314E' : '#F0ECE1'}` }}>
                               <div style={{ display: "flex", gap: 6 }}>
                                 <button
                                   onClick={() => openDepositModal(g, "deposit")}
@@ -1521,8 +1561,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                 <button
                                   onClick={() => openDepositModal(g, "withdraw")}
                                   style={{
-                                    background: darkMode ? "#333438" : "#EBE7DD",
-                                    color: darkMode ? "#E4E5E9" : "#1E2430",
+                                    background: darkMode ? "#22314E" : "#EBE7DD",
+                                    color: darkMode ? "#F8FAFC" : "#0F172A",
                                     border: "none",
                                     borderRadius: 8,
                                     padding: "6px 10px",
@@ -1556,13 +1596,13 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               {subView === "accounts" && (
                 <div className="st-view-animate" key="accounts-tab">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 8 }}>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                       חשבונות, ארנקים ושוברים
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button 
                         className="st-primary-btn" 
-                        style={{ width: "auto", padding: "8px 12px", fontSize: 12.5, background: "#E8952E" }}
+                        style={{ width: "auto", padding: "8px 12px", fontSize: 12.5, background: "#D97706" }}
                         onClick={openSalaryDepositModal}
                         title="העבר שכר חודשי מחושב מהמשמרות ישירות לחשבון"
                       >
@@ -1570,12 +1610,12 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       </button>
                       <button 
                         className="st-primary-btn" 
-                        style={{ width: "auto", padding: "8px 12px", fontSize: 12.5, background: "#4C7A92" }}
+                        style={{ width: "auto", padding: "8px 12px", fontSize: 12.5, background: "#1435A9" }}
                         onClick={openAddAccount}
                       >
                         <Plus size={14} /> הוסף חשבון
                       </button>
-                      <button className="st-chip" style={{ background: "#4C7A92", color: "#fff", border: "none" }} onClick={() => openQuickDeposit("")}>
+                      <button className="st-chip" style={{ background: "#1435A9", color: "#fff", border: "none" }} onClick={() => openQuickDeposit("")}>
                         <Coins size={14} />הוסף / הפחת כסף
                       </button>
                     </div>
@@ -1593,8 +1633,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                         <div 
                           key={a.id || index}
                           style={{
-                            background: darkMode ? "#25262B" : "#FFFFFF",
-                            border: `1.5px solid ${isVoucher ? (darkMode ? '#5C4422' : '#F4D9B0') : (darkMode ? '#3A3B40' : '#EEE9DE')}`,
+                            background: darkMode ? "#17233D" : "#FFFFFF",
+                            border: `1.5px solid ${isVoucher ? (darkMode ? '#5C4422' : '#F4D9B0') : (darkMode ? '#334155' : '#E2E8F0')}`,
                             borderRadius: 16,
                             padding: "14px 16px",
                             display: "flex",
@@ -1609,7 +1649,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                 height: 40, 
                                 borderRadius: 12, 
                                 background: isVoucher ? "rgba(232,149,46,0.15)" : "rgba(76,122,146,0.15)", 
-                                color: isVoucher ? "#E8952E" : "#4C7A92", 
+                                color: isVoucher ? "#D97706" : "#1435A9", 
                                 display: "flex", 
                                 alignItems: "center", 
                                 justifyContent: "center" 
@@ -1618,7 +1658,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                               </div>
                               <div>
                                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                  <span style={{ fontWeight: 700, fontSize: 15, color: darkMode ? '#E4E5E9' : '#1E2430' }}>{a.name}</span>
+                                  <span style={{ fontWeight: 700, fontSize: 15, color: darkMode ? '#F8FAFC' : '#0F172A' }}>{a.name}</span>
                                   {a.type === "savings" && Number(a.interestRate) > 0 && (
                                     <span style={{
                                       fontSize: 11,
@@ -1655,17 +1695,17 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                                     קוד: <b>{a.code}</b>
                                   </div>
                                 )}
-                                {a.notes && <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 1 }}>{a.notes}</div>}
+                                {a.notes && <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B', marginTop: 1 }}>{a.notes}</div>}
                               </div>
                             </div>
 
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                               <div style={{ textAlign: "left" }}>
-                                <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 17, color: isVoucher ? "#E8952E" : "#4C7A92" }}>
+                                <div style={{ fontFamily: "'Roboto Mono', monospace", fontWeight: 700, fontSize: 17, color: isVoucher ? "#D97706" : "#1435A9" }}>
                                   {fmtMoney(a.balance)}
                                 </div>
                                 {isVoucher && (
-                                  <div style={{ fontSize: 10.5, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                                  <div style={{ fontSize: 10.5, color: darkMode ? '#94A3B8' : '#64748B' }}>
                                     שובר
                                   </div>
                                 )}
@@ -1673,7 +1713,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                               {isVoucher && Number(a.balance) > 0 && (
                                 <button 
                                   className="st-chip" 
-                                  style={{ padding: "5px 9px", fontSize: 12, background: darkMode ? "#3D3220" : "#FFF6E4", color: "#E8952E", borderColor: "#E8952E", gap: 4 }}
+                                  style={{ padding: "5px 9px", fontSize: 12, background: darkMode ? "#3D3220" : "#FFF6E4", color: "#D97706", borderColor: "#D97706", gap: 4 }}
                                   onClick={() => openRedeemVoucher(a)}
                                   title="מימוש חלקי או מלא של השובר"
                                 >
@@ -1691,13 +1731,13 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
                           {/* Progress bar if originalAmount is known */}
                           {hasOrig && (
-                            <div style={{ marginTop: 4, paddingTop: 6, borderTop: `1px dashed ${darkMode ? '#3A3B40' : '#F0EBE1'}` }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: darkMode ? '#8B8F96' : '#888', marginBottom: 3 }}>
+                            <div style={{ marginTop: 4, paddingTop: 6, borderTop: `1px dashed ${darkMode ? '#334155' : '#E2E8F0'}` }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: darkMode ? '#94A3B8' : '#888', marginBottom: 3 }}>
                                 <span>נוצלו {fmtMoney(usedAmt)} מתוך {fmtMoney(a.originalAmount)}</span>
                                 <span>{usedPct}% נוצל</span>
                               </div>
-                              <div style={{ height: 5, background: darkMode ? '#333438' : '#EEE9DE', borderRadius: 3, overflow: 'hidden' }}>
-                                <div style={{ height: '100%', width: `${usedPct}%`, background: '#E8952E', borderRadius: 3 }} />
+                              <div style={{ height: 5, background: darkMode ? '#22314E' : '#E2E8F0', borderRadius: 3, overflow: 'hidden' }}>
+                                <div style={{ height: '100%', width: `${usedPct}%`, background: '#D97706', borderRadius: 3 }} />
                               </div>
                             </div>
                           )}
@@ -1712,13 +1752,13 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               {subView === "transactions" && (
                 <div className="st-view-animate" key="transactions-tab">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 8 }}>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
-                      תנועות נוספות (חוץ ממשכורת)
+                    <div style={{ fontSize: 16, fontWeight: 800, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
+                      תנועות
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button 
                         className="st-primary-btn" 
-                        style={{ width: "auto", padding: "8px 12px", fontSize: 12, background: "#E8952E" }}
+                        style={{ width: "auto", padding: "8px 12px", fontSize: 12, background: "#D97706" }}
                         onClick={openSalaryDepositModal}
                         title="העבר שכר חודשי מהמשמרות ישירות להכנסות"
                       >
@@ -1754,8 +1794,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                           <div 
                             key={t.id || index}
                             style={{
-                              background: darkMode ? "#25262B" : "#FFFFFF",
-                              border: `1px solid ${darkMode ? '#3A3B40' : '#EEE9DE'}`,
+                              background: darkMode ? "#17233D" : "#FFFFFF",
+                              border: `1px solid ${darkMode ? '#334155' : '#E2E8F0'}`,
                               borderRadius: 14,
                               padding: "12px 14px",
                               display: "flex",
@@ -1764,8 +1804,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             }}
                           >
                             <div>
-                              <div style={{ fontWeight: 700, fontSize: 14.5, color: darkMode ? '#E4E5E9' : '#1E2430' }}>{t.title}</div>
-                              <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC' }}>
+                              <div style={{ fontWeight: 700, fontSize: 14.5, color: darkMode ? '#F8FAFC' : '#0F172A' }}>{t.title || t.description}</div>
+                              <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B' }}>
                                 {t.date} {t.category ? `· ${t.category}` : ""} {t.notes ? `· 📝 ${t.notes}` : ""}
                               </div>
                             </div>
@@ -1797,7 +1837,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
             <div style={st.bottomNav}>
               <button 
                 className="st-tab" 
-                style={{ color: "#E8952E", fontWeight: 700 }}
+                style={{ color: "#D97706", fontWeight: 700 }}
                 onClick={() => onBackToHome("salaries")}
               >
                 <Briefcase size={20} />
@@ -1805,7 +1845,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               </button>
               <button 
                 className="st-tab" 
-                style={{ color: darkMode ? '#8B8F96' : '#9AA1AC' }}
+                style={{ color: darkMode ? '#94A3B8' : '#64748B' }}
                 onClick={() => onBackToHome("landing")}
               >
                 <Home size={20} />
@@ -1852,29 +1892,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     </div>
                   )}
 
-                  <button className="st-primary-btn" style={{ background: "#E8952E" }} onClick={() => {
-                    if (!splitBillForm.amount || !splitBillForm.names.trim()) return;
-                    const total = Number(splitBillForm.amount);
-                    const peopleCount = Number(splitBillForm.peopleCount);
-                    if (total <= 0 || peopleCount <= 1) return;
-                    
-                    const eachPays = total / peopleCount;
-                    const names = splitBillForm.names.split(',').map(n => n.trim()).filter(Boolean);
-                    
-                    const newDebts = names.map(name => ({
-                      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                      type: "they_owe_me",
-                      person: name,
-                      amount: eachPays,
-                      date: todayISO(),
-                      notes: splitBillForm.reason || "פיצול חשבון",
-                      isPaid: false
-                    }));
-            
-                    setDebts(prev => [...newDebts, ...prev]);
-                    setSplitBillModalOpen(false);
-                    setSplitBillForm({ amount: "", peopleCount: "2", names: "", reason: "" });
-                  }}>
+                  <button className="st-primary-btn" style={{ background: "#D97706" }} onClick={submitSplitBill}>
                     <Check size={18} /> פצל חשבון וצור חובות
                   </button>
                 </div>
@@ -1899,10 +1917,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     padding: "12px 14px",
                     marginBottom: 14
                   }}>
-                    <div style={{ fontWeight: 800, fontSize: 15, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                       {activeDebtForReminder.person} · {fmtMoney(activeDebtForReminder.amount)}
                     </div>
-                    <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#6B7280', marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#6B7280', marginTop: 4 }}>
                       {activeDebtForReminder.type === "i_owe" ? "אני חייב/ת" : "חייב/ת לי"}
                       {activeDebtForReminder.phone ? ` · ${activeDebtForReminder.phone}` : " · ללא מספר (תבחר איש קשר בוואטסאפ)"}
                     </div>
@@ -1921,16 +1939,16 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                           onClick={() => setReminderTemplate(opt.id)}
                           style={{
                             textAlign: "right",
-                            background: reminderTemplate === opt.id ? (darkMode ? "#1B4D32" : "#D4F5E0") : (darkMode ? "#25262B" : "#FFFFFF"),
-                            border: `2px solid ${reminderTemplate === opt.id ? "#25D366" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                            background: reminderTemplate === opt.id ? (darkMode ? "#1B4D32" : "#D4F5E0") : (darkMode ? "#17233D" : "#FFFFFF"),
+                            border: `2px solid ${reminderTemplate === opt.id ? "#25D366" : (darkMode ? '#334155' : '#E2E8F0')}`,
                             borderRadius: 12,
                             padding: "10px 12px",
                             cursor: "pointer",
-                            color: darkMode ? '#E4E5E9' : '#1E2430'
+                            color: darkMode ? '#F8FAFC' : '#0F172A'
                           }}
                         >
                           <div style={{ fontWeight: 800, fontSize: 14 }}>{opt.label}</div>
-                          <div style={{ fontSize: 12, color: darkMode ? '#8B8F96' : '#9AA1AC', marginTop: 2 }}>{opt.desc}</div>
+                          <div style={{ fontSize: 12, color: darkMode ? '#94A3B8' : '#64748B', marginTop: 2 }}>{opt.desc}</div>
                         </button>
                       ))}
                     </div>
@@ -1939,8 +1957,8 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   <div style={st.sheetField}>
                     <label style={st.fieldLabel}>תצוגה מקדימה</label>
                     <div style={{
-                      background: darkMode ? "#1F2024" : "#F9F8F5",
-                      border: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}`,
+                      background: darkMode ? "#0F172A" : "#F1F5F9",
+                      border: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}`,
                       borderRadius: 12,
                       padding: "12px 14px",
                       fontSize: 13.5,
@@ -1982,9 +2000,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       style={{
                         padding: "12px 10px",
                         borderRadius: 12,
-                        border: `2px solid ${debtForm.type === "they_owe_me" ? "#00897B" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        border: `2px solid ${debtForm.type === "they_owe_me" ? "#00897B" : (darkMode ? '#334155' : '#E2E8F0')}`,
                         background: debtForm.type === "they_owe_me" ? (darkMode ? "#1B4742" : "#EBF8F6") : "transparent",
-                        color: debtForm.type === "they_owe_me" ? "#00897B" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        color: debtForm.type === "they_owe_me" ? "#00897B" : (darkMode ? '#F8FAFC' : '#0F172A'),
                         fontWeight: 800,
                         fontSize: 14,
                         cursor: "pointer",
@@ -2002,9 +2020,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       style={{
                         padding: "12px 10px",
                         borderRadius: 12,
-                        border: `2px solid ${debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        border: `2px solid ${debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#334155' : '#E2E8F0')}`,
                         background: debtForm.type === "i_owe" ? (darkMode ? "#4A2A2A" : "#FFF0F0") : "transparent",
-                        color: debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        color: debtForm.type === "i_owe" ? "#D9534F" : (darkMode ? '#F8FAFC' : '#0F172A'),
                         fontWeight: 800,
                         fontSize: 14,
                         cursor: "pointer",
@@ -2159,7 +2177,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             width: 38,
                             height: 38,
                             borderRadius: 10,
-                            border: `2px solid ${savingsForm.icon === ic ? '#E8952E' : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                            border: `2px solid ${savingsForm.icon === ic ? '#D97706' : (darkMode ? '#334155' : '#E2E8F0')}`,
                             background: savingsForm.icon === ic ? (darkMode ? '#3D3220' : '#FFF6E4') : 'transparent',
                             fontSize: 18,
                             cursor: "pointer",
@@ -2189,7 +2207,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                             borderRadius: "50%",
                             background: col,
                             border: savingsForm.color === col ? "3px solid #fff" : "none",
-                            boxShadow: savingsForm.color === col ? "0 0 0 2px #E8952E" : "none",
+                            boxShadow: savingsForm.color === col ? "0 0 0 2px #D97706" : "none",
                             cursor: "pointer"
                           }}
                         />
@@ -2208,7 +2226,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     />
                   </div>
 
-                  <button className="st-primary-btn" style={{ background: "#E8952E" }} onClick={saveSavingsGoal}>
+                  <button className="st-primary-btn" style={{ background: "#D97706" }} onClick={saveSavingsGoal}>
                     <Plus size={17} /> {savingsForm.id ? "שמור שינויים" : "צור קופת חיסכון"}
                   </button>
                 </div>
@@ -2235,9 +2253,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       style={{
                         padding: "10px",
                         borderRadius: 10,
-                        border: `2px solid ${depositType === "deposit" ? "#00897B" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        border: `2px solid ${depositType === "deposit" ? "#00897B" : (darkMode ? '#334155' : '#E2E8F0')}`,
                         background: depositType === "deposit" ? (darkMode ? "#1B4742" : "#EBF8F6") : "transparent",
-                        color: depositType === "deposit" ? "#00897B" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        color: depositType === "deposit" ? "#00897B" : (darkMode ? '#F8FAFC' : '#0F172A'),
                         fontWeight: 700,
                         fontSize: 13,
                         cursor: "pointer"
@@ -2251,9 +2269,9 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       style={{
                         padding: "10px",
                         borderRadius: 10,
-                        border: `2px solid ${depositType === "withdraw" ? "#D9534F" : (darkMode ? '#3A3B40' : '#E4E0D6')}`,
+                        border: `2px solid ${depositType === "withdraw" ? "#D9534F" : (darkMode ? '#334155' : '#E2E8F0')}`,
                         background: depositType === "withdraw" ? (darkMode ? "#4A2A2A" : "#FFF0F0") : "transparent",
-                        color: depositType === "withdraw" ? "#D9534F" : (darkMode ? '#E4E5E9' : '#1E2430'),
+                        color: depositType === "withdraw" ? "#D9534F" : (darkMode ? '#F8FAFC' : '#0F172A'),
                         fontWeight: 700,
                         fontSize: 13,
                         cursor: "pointer"
@@ -2276,15 +2294,23 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     />
                   </div>
 
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>{depositType === "deposit" ? "להפקיד מהחשבון" : "להחזיר לחשבון"}</label>
+                    <select className="st-input" value={depositAccountId} onChange={(e) => setDepositAccountId(e.target.value)}>
+                      <option value="">ללא חשבון — כסף חיצוני (משנה את השווי הנקי)</option>
+                      {(accounts || []).filter(a => a.type !== "voucher").map(a => <option key={a.id} value={a.id}>{a.name} ({fmtMoney(Number(a.balance) || 0)})</option>)}
+                    </select>
+                  </div>
+
                   <div style={{
-                    background: darkMode ? "#1F2024" : "#F9F8F5",
+                    background: darkMode ? "#0F172A" : "#F1F5F9",
                     padding: "12px",
                     borderRadius: 12,
                     marginBottom: 16,
                     fontSize: 13
                   }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                      <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>יתרה נוכחית:</span>
+                      <span style={{ color: darkMode ? '#94A3B8' : '#6B7280' }}>יתרה נוכחית:</span>
                       <b>{fmtMoney(activeGoalForDeposit.currentAmount)}</b>
                     </div>
                     {depositAmount && Number(depositAmount) > 0 && (
@@ -2362,7 +2388,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       marginBottom: 14
                     }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
-                        <TrendingUp size={16} color="#4C7A92" />
+                        <TrendingUp size={16} color="#1435A9" />
                         <span style={{ fontSize: 13, fontWeight: 700, color: darkMode ? '#A5CDDF' : '#2D566B' }}>
                           תשואה וריבית על הפיקדון
                         </span>
@@ -2408,7 +2434,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                           <span>צפי רווח {accountForm.interestPeriod === "month" ? "לחודש" : "לשנה"}:</span>
                           <strong style={{ fontFamily: "'Roboto Mono', monospace", color: "#00897B", fontSize: 13 }}>
                             +{fmtMoney(Number(accountForm.balance) * (Number(accountForm.interestRate) / 100))}
-                            <span style={{ fontSize: 11, fontWeight: 500, color: darkMode ? "#8B8F96" : "#717988", marginRight: 4 }}>
+                            <span style={{ fontSize: 11, fontWeight: 500, color: darkMode ? "#94A3B8" : "#717988", marginRight: 4 }}>
                               ({accountForm.interestPeriod === "month"
                                 ? `שנתי: ~${fmtMoney(Number(accountForm.balance) * (Number(accountForm.interestRate) / 100) * 12)}`
                                 : `חודשי: ~${fmtMoney(Number(accountForm.balance) * (Number(accountForm.interestRate) / 100) / 12)}`})
@@ -2428,7 +2454,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                       marginBottom: 14
                     }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
-                        <Gift size={16} color="#E8952E" />
+                        <Gift size={16} color="#D97706" />
                         <span style={{ fontSize: 13, fontWeight: 700, color: darkMode ? '#F2CE8A' : '#945814' }}>
                           פרטי שובר / תו קנייה
                         </span>
@@ -2484,7 +2510,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     />
                   </div>
 
-                  <button className="st-primary-btn" style={{ background: "#4C7A92" }} onClick={saveAccount}>
+                  <button className="st-primary-btn" style={{ background: "#1435A9" }} onClick={saveAccount}>
                     <Plus size={17} /> שמור חשבון
                   </button>
                 </div>
@@ -2517,18 +2543,18 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   </div>
 
                   <div style={{
-                    background: darkMode ? "#1F2024" : "#F9F8F5",
+                    background: darkMode ? "#0F172A" : "#F1F5F9",
                     padding: "12px",
                     borderRadius: 12,
                     marginBottom: 14,
                     fontSize: 13
                   }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                      <span style={{ color: darkMode ? '#8B8F96' : '#6B7280' }}>יתרת שובר נוכחית:</span>
+                      <span style={{ color: darkMode ? '#94A3B8' : '#6B7280' }}>יתרת שובר נוכחית:</span>
                       <b>{fmtMoney(activeVoucherForRedeem.balance)}</b>
                     </div>
                     {redeemAmount && Number(redeemAmount) > 0 && (
-                      <div style={{ display: "flex", justifyContent: "space-between", color: "#E8952E", fontWeight: 700 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", color: "#D97706", fontWeight: 700 }}>
                         <span>יתרה שתישאר בשובר:</span>
                         <span>{fmtMoney(Math.max(0, Number(activeVoucherForRedeem.balance) - Number(redeemAmount)))}</span>
                       </div>
@@ -2547,7 +2573,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, padding: "8px 0" }}>
-                    <div style={{ fontSize: 13, color: darkMode ? '#E4E5E9' : '#1E2430', fontWeight: 600 }}>
+                    <div style={{ fontSize: 13, color: darkMode ? '#F8FAFC' : '#0F172A', fontWeight: 600 }}>
                       רשום תנועה בהיסטוריית תנועות
                     </div>
                     <div className={`st-toggle ${redeemLogTx ? 'st-toggle-on' : ''}`} onClick={() => setRedeemLogTx(!redeemLogTx)} />
@@ -2555,7 +2581,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
 
                   <button 
                     className="st-primary-btn" 
-                    style={{ background: "#E8952E" }} 
+                    style={{ background: "#D97706" }} 
                     onClick={submitRedeemVoucher}
                   >
                     <Scissors size={16} /> עדכן יתרה וסמן מימוש
@@ -2708,6 +2734,14 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     </div>
                   </div>
 
+                  <div style={st.sheetField}>
+                    <label style={st.fieldLabel}>חשבון (היתרה תתעדכן)</label>
+                    <select className="st-input" value={txForm.accountId || ""} onChange={(e) => setTxForm({ ...txForm, accountId: e.target.value })}>
+                      <option value="">ללא חשבון — רישום בלבד</option>
+                      {(accounts || []).map(a => <option key={a.id} value={a.id}>{a.name} ({fmtMoney(Number(a.balance) || 0)})</option>)}
+                    </select>
+                  </div>
+
                   <button className="st-primary-btn" style={{ background: txForm.type === "income" ? "#00897B" : "#D9534F" }} onClick={saveTransaction}>
                     <Plus size={17} /> שמור תנועה
                   </button>
@@ -2720,11 +2754,11 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               <>
                 <div className="st-sheet-backdrop" onClick={() => setDebtPaymentModalOpen(false)} />
                 <div className="st-sheet">
-                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
-                  <h3 style={{ margin: '0 0 6px', fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#334155' : '#CBD5E1', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <h3 style={{ margin: '0 0 6px', fontSize: 17, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                     {debtPaymentTarget.type === "they_owe_me" ? "💰 לאיזה חשבון הגיע הכסף?" : "💸 מאיזה חשבון שילמת?"}
                   </h3>
-                  <p style={{ margin: '0 0 16px', fontSize: 14, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                  <p style={{ margin: '0 0 16px', fontSize: 14, color: darkMode ? '#94A3B8' : '#6B7280' }}>
                     {debtPaymentTarget.type === "they_owe_me" ? `${debtPaymentTarget.person} מחזיר/ה` : `תשלום ל${debtPaymentTarget.person}`} — {fmtMoney(Number(debtPaymentTarget.amount) || 0)}
                   </p>
                   <select
@@ -2741,7 +2775,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   <button className="st-primary-btn" onClick={confirmDebtPayment}>
                     <Check size={18} />אישור
                   </button>
-                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setDebtPaymentModalOpen(false)}>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#94A3B8' : '#6B7280', borderColor: darkMode ? '#334155' : '#E2E8F0' }} onClick={() => setDebtPaymentModalOpen(false)}>
                     ביטול
                   </button>
                 </div>
@@ -2753,13 +2787,13 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               <>
                 <div className="st-sheet-backdrop" onClick={() => setQuickDepositModalOpen(false)} />
                 <div className="st-sheet">
-                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
-                  <h3 style={{ margin: '0 0 16px', fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>💰 הוסף / הפחת כסף מחשבון</h3>
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#334155' : '#CBD5E1', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <h3 style={{ margin: '0 0 16px', fontSize: 17, color: darkMode ? '#F8FAFC' : '#0F172A' }}>💰 הוסף / הפחת כסף מחשבון</h3>
                   
                   <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                     <button
                       className="st-chip"
-                      style={quickDepositForm.type === 'income' ? { background: '#E8952E', color: '#fff', border: 'none' } : {}}
+                      style={quickDepositForm.type === 'income' ? { background: '#D97706', color: '#fff', border: 'none' } : {}}
                       onClick={() => setQuickDepositForm(f => ({ ...f, type: 'income' }))}
                     >הכנסה (+)</button>
                     <button
@@ -2803,7 +2837,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   <button className="st-primary-btn" onClick={submitQuickDeposit}>
                     <Check size={18} />אישור
                   </button>
-                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setQuickDepositModalOpen(false)}>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#94A3B8' : '#6B7280', borderColor: darkMode ? '#334155' : '#E2E8F0' }} onClick={() => setQuickDepositModalOpen(false)}>
                     ביטול
                   </button>
                 </div>
@@ -2815,11 +2849,11 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               <>
                 <div className="st-sheet-backdrop" onClick={() => setPartialDebtModalOpen(false)} />
                 <div className="st-sheet">
-                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
-                  <h3 style={{ margin: '0 0 6px', fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#334155' : '#CBD5E1', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <h3 style={{ margin: '0 0 6px', fontSize: 17, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                     {partialDebtTarget.type === "they_owe_me" ? "💸 החזר חלקי מחוב" : "💸 תשלום חלקי של חוב"}
                   </h3>
-                  <p style={{ margin: '0 0 14px', fontSize: 14, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                  <p style={{ margin: '0 0 14px', fontSize: 14, color: darkMode ? '#94A3B8' : '#6B7280' }}>
                     {partialDebtTarget.type === "they_owe_me" ? `${partialDebtTarget.person} חייב/ת לך` : `אתה חייב ל${partialDebtTarget.person}`} — <b>{fmtMoney(Number(partialDebtTarget.amount) || 0)}</b>
                   </p>
 
@@ -2867,10 +2901,10 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                     ))}
                   </select>
 
-                  <button className="st-primary-btn" style={{ background: "#4C7A92" }} onClick={confirmPartialDebtPayment}>
+                  <button className="st-primary-btn" style={{ background: "#1435A9" }} onClick={confirmPartialDebtPayment}>
                     <Check size={18} /> אישור החזר
                   </button>
-                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setPartialDebtModalOpen(false)}>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#94A3B8' : '#6B7280', borderColor: darkMode ? '#334155' : '#E2E8F0' }} onClick={() => setPartialDebtModalOpen(false)}>
                     ביטול
                   </button>
                 </div>
@@ -2882,15 +2916,15 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
               <>
                 <div className="st-sheet-backdrop" onClick={() => setDirectBalanceModalOpen(false)} />
                 <div className="st-sheet">
-                  <div style={{ width: 36, height: 4, background: darkMode ? '#3A3B40' : '#D9D5CC', borderRadius: 2, margin: '0 auto 16px' }} />
+                  <div style={{ width: 36, height: 4, background: darkMode ? '#334155' : '#CBD5E1', borderRadius: 2, margin: '0 auto 16px' }} />
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                    <h3 style={{ margin: 0, fontSize: 17, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                    <h3 style={{ margin: 0, fontSize: 17, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                       💰 {directBalanceType === "income" ? "הוספת כסף לסכום הכללי" : "הפחתת כסף מהסכום הכללי"}
                     </h3>
                     <button className="st-icon-btn" onClick={() => setDirectBalanceModalOpen(false)}><X size={17} /></button>
                   </div>
 
-                  <p style={{ margin: '0 0 14px', fontSize: 13, color: darkMode ? '#8B8F96' : '#6B7280' }}>
+                  <p style={{ margin: '0 0 14px', fontSize: 13, color: darkMode ? '#94A3B8' : '#6B7280' }}>
                     הסכום יתווסף ישירות ליתרה הכללית שלך, בלי צורך לפתוח חשבונות חדשים או להגדיר הגדרות נוספות.
                   </p>
 
@@ -2946,7 +2980,7 @@ function FinanceTracker({ onBackToHome, darkMode, setDarkMode }) {
                   >
                     <Check size={18} /> {directBalanceType === "income" ? "אשר והוסף לסכום הכללי" : "אשר והפחת מהסכום הכללי"}
                   </button>
-                  <button className="st-ghost-btn" style={{ color: darkMode ? '#8B8F96' : '#6B7280', borderColor: darkMode ? '#3A3B40' : '#E4E0D6' }} onClick={() => setDirectBalanceModalOpen(false)}>
+                  <button className="st-ghost-btn" style={{ color: darkMode ? '#94A3B8' : '#6B7280', borderColor: darkMode ? '#334155' : '#E2E8F0' }} onClick={() => setDirectBalanceModalOpen(false)}>
                     ביטול
                   </button>
                 </div>

@@ -31,6 +31,10 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
       const [transferDate, setTransferDate] = useState(todayISO());
       const [transferNotes, setTransferNotes] = useState("");
       const [transferToast, setTransferToast] = useState("");
+      const { cfgVersion } = useContext(AuthContext);
+      // effective travel pay per shift (daily cap); recomputed when shifts or the remote config change
+      const travelMap = useMemo(() => effectiveTravelMap(shifts), [shifts, cfgVersion]);
+      const travelOf = (s) => { const v = travelMap.get(s); return v !== undefined ? v : Math.min(Number(s.travel) || 0, APP_CONFIG.travelCap); };
 
       useEffect(() => {
         (async () => {
@@ -136,18 +140,20 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
 
       function saveShift() {
         if (!form.date || !form.start || !form.end) return;
+        if (shiftMinutes(form.start, form.end, form.breakMin) <= 0) {
+          alert("משך המשמרת חייב להיות גדול מ-0. בדוק את שעות ההתחלה/סיום ואת ההפסקה.");
+          return;
+        }
 
         // בדוק התנגשות עם מבחנים או בגרויות
-        const shiftDate = new Date(form.date);
-        shiftDate.setHours(0, 0, 0, 0);
+        const shiftDate = new Date(form.date + "T00:00:00");
         
         const hasCollision = events.some(e => {
           if (e.type !== "exam" && e.type !== "bagrut") return false;
-          const eventDate = new Date(e.date);
-          eventDate.setHours(0, 0, 0, 0);
+          const eventDate = new Date(e.date + "T00:00:00");
           
           const diffTime = eventDate - shiftDate;
-          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          const diffDays = Math.round(diffTime / 86400000);
           
           // אם המשמרת ביום המבחן או יום אחד לפני המבחן
           return diffDays === 0 || diffDays === 1;
@@ -159,7 +165,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         }
 
         const mins = shiftMinutes(form.start, form.end, form.breakMin);
-        const travelValue = Math.min(Number(form.travel) || 0, 22.6);
+        const travelValue = Math.min(Number(form.travel) || 0, APP_CONFIG.travelCap);
         const payload = {
           date: form.date, start: form.start, end: form.end,
           breakMin: Number(form.breakMin) || 0, rate: Number(form.rate) || 0,
@@ -169,7 +175,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         if (editingId) {
           setShifts((s) => s.map((x) => (x.id === editingId ? { ...x, ...payload } : x)));
         } else {
-          setShifts((s) => [{ ...payload, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, ...s]);
+          setShifts((s) => [{ ...payload, id: newId() }, ...s]);
         }
         setSheetOpen(false);
         setEditingId(null);
@@ -178,7 +184,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
       function saveEvent() {
         if (!eventForm.date || !eventForm.title) return;
         const newEvent = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          id: newId(),
           date: eventForm.date,
           title: eventForm.title,
           type: eventForm.type
@@ -188,7 +194,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
       }
 
       function duplicateShift(s) {
-        const newShift = { ...s, date: todayISO(), id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+        const newShift = { ...s, date: todayISO(), id: newId() };
         setShifts((prev) => [newShift, ...prev]);
       }
 
@@ -197,14 +203,15 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
           if (id) return s.filter((x) => x.id !== id);
           return s.filter((_, idx) => idx !== index);
         });
+        if (id) setFavorites((f) => f.filter((x) => x !== id));
         if (editingId === id) { setSheetOpen(false); setEditingId(null); }
       }
 
       function addJobHandler() {
         if (!newJob.name.trim()) return;
-        const travelValue = Math.min(Number(newJob.travel) || 0, 22.6);
+        const travelValue = Math.min(Number(newJob.travel) || 0, APP_CONFIG.travelCap);
         setJobs((j) => [...j, {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          id: newId(),
           name: newJob.name.trim(), rate: Number(newJob.rate) || 0, travel: travelValue,
         }]);
         setNewJob({ name: "", rate: "", travel: "" });
@@ -219,8 +226,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
       }
 
       function payOf(s) {
-        const travelCapped = Math.min(s.travel || 0, 22.6);
-        return (s.mins / 60) * s.rate + travelCapped;
+        return (s.mins / 60) * s.rate + travelOf(s);
       }
 
       function startLiveShift() {
@@ -231,14 +237,21 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
 
       function stopLiveShift() {
         if (!liveShift) return;
-        const end = new Date();
+        const endMs = Date.now();
         const start = new Date(liveShift.startTime);
+        const end = new Date(endMs);
+        const mins = Math.max(0, Math.round((endMs - liveShift.startTime) / 60000));
+        if (mins < 1) {
+          if (!window.confirm("המשמרת נמשכה פחות מדקה ולא תישמר. לעצור את הטיימר?")) return;
+          setLiveShift(null);
+          return;
+        }
         const startStr = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
         const endStr = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
-        const mins = shiftMinutes(startStr, endStr, 0);
+        const startDate = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
         const newShift = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-          date: todayISO(), start: startStr, end: endStr,
+          id: newId(),
+          date: startDate, start: startStr, end: endStr,
           breakMin: 0, rate: liveShift.rate, travel: liveShift.travel,
           jobId: liveShift.jobId, mins, notes: "", isFavorite: false,
         };
@@ -250,7 +263,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         const d = new Date(date + "T00:00:00");
         const dayOfWeek = d.getDay();
         const startOfWeek = new Date(d);
-        startOfWeek.setDate(d.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
+        startOfWeek.setDate(d.getDate() - dayOfWeek);
         
         const weekStart = `${startOfWeek.getFullYear()}-${pad(startOfWeek.getMonth() + 1)}-${pad(startOfWeek.getDate())}`;
         const weekEnd = new Date(startOfWeek);
@@ -272,71 +285,109 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
 
       const isFav = (id) => favorites.includes(id);
 
-      function exportShiftsToCSV() {
-        const csvContent = [
-          ["תאריך", "התחלה", "סיום", "הפסקה (דקות)", "שעות", "תעריף", "נסיעות", "סה״כ ₪", "מקום עבודה", "הערות"],
-          ...monthShifts.map(s => [
-            dateLabel(s.date),
-            s.start,
-            s.end,
-            s.breakMin,
-            fmtHours(s.mins),
-            s.rate,
-            s.travel,
-            Math.round(payOf(s)),
-            jobName(s.jobId),
-            s.notes || ""
-          ])
-        ].map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-        
-        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      function exportShiftsToCSV(scope = "month") {
+        const list = scope === "all" ? sorted : monthShifts;
+        if (!list.length) { alert("אין משמרות לייצוא"); return; }
+        const header = ["תאריך (YYYY-MM-DD)", "התחלה", "סיום", "הפסקה (דקות)", "שעות", "תעריף", "נסיעות", "סה״כ ₪", "מקום עבודה", "הערות"];
+        const rows = list.map(s => [
+          s.date, s.start, s.end, s.breakMin || 0, fmtHours(s.mins), s.rate, travelOf(s),
+          Math.round(payOf(s)), jobName(s.jobId), s.notes || ""
+        ]);
+        const csvContent = [header, ...rows]
+          .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+          .join("\r\n");
+        // BOM so Excel opens the Hebrew text correctly
+        const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = `משמרות-${monthFilter}.csv`;
+        link.href = url;
+        link.download = scope === "all" ? "משמרות-הכל.csv" : `משמרות-${monthFilter}.csv`;
+        document.body.appendChild(link);
         link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      // Small RFC-4180 parser (handles quoted fields, commas and newlines inside quotes)
+      function parseCSV(text) {
+        const rows = [];
+        let row = [], cell = "", inQuotes = false;
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (inQuotes) {
+            if (ch === '"') {
+              if (text[i + 1] === '"') { cell += '"'; i++; }
+              else inQuotes = false;
+            } else cell += ch;
+          } else if (ch === '"') inQuotes = true;
+          else if (ch === ",") { row.push(cell); cell = ""; }
+          else if (ch === "\n" || ch === "\r") {
+            if (ch === "\r" && text[i + 1] === "\n") i++;
+            row.push(cell); cell = "";
+            if (row.some(c => c.trim() !== "")) rows.push(row);
+            row = [];
+          } else cell += ch;
+        }
+        row.push(cell);
+        if (row.some(c => c.trim() !== "")) rows.push(row);
+        return rows;
       }
 
       function importShiftsFromCSV(e) {
-        const file = e.target.files?.[0];
+        const input = e.target;
+        const file = input.files?.[0];
         if (!file) return;
-        
+
         const reader = new FileReader();
         reader.onload = (event) => {
           try {
-            const csv = event.target?.result;
-            const lines = csv.split("\n").slice(1);
+            const text = String(event.target?.result || "").replace(/^\uFEFF/, "");
+            const rows = parseCSV(text);
+            const normTime = (t) => {
+              const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+              return m ? `${pad(Number(m[1]))}:${m[2]}` : null;
+            };
+            const existing = new Set(shifts.map(x => `${x.date}|${x.start}|${x.end}|${x.jobId}`));
             const newShifts = [];
-            
-            lines.forEach(line => {
-              if (!line.trim()) return;
-              const cols = line.split(",").map(c => c.replace(/^"|"$/g, ""));
-              if (cols.length < 8) return;
-              
-              const newShift = {
-                id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                date: cols[0],
-                start: cols[1],
-                end: cols[2],
-                breakMin: Number(cols[3]) || 0,
+            let skipped = 0;
+
+            rows.forEach((cols, idx) => {
+              const date = String(cols[0] || "").trim();
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { if (idx > 0) skipped++; return; } // first row = header; other non-date rows = legacy/invalid
+              const start = normTime(cols[1]);
+              const end = normTime(cols[2]);
+              if (!start || !end) { skipped++; return; }
+              const breakMin = Math.max(0, Number(cols[3]) || 0);
+              const mins = shiftMinutes(start, end, breakMin);
+              if (mins <= 0) { skipped++; return; }
+              const job = jobs.find(j => j.name === String(cols[8] || "").trim()) || jobs[0];
+              const key = `${date}|${start}|${end}|${job?.id}`;
+              if (existing.has(key)) { skipped++; return; }
+              existing.add(key);
+              newShifts.push({
+                id: newId(),
+                date, start, end, breakMin,
                 rate: Number(cols[5]) || 0,
-                travel: Number(cols[6]) || 0,
-                jobId: jobs[0]?.id,
-                mins: shiftMinutes(cols[1], cols[2], cols[3]),
+                travel: Math.min(Number(cols[6]) || 0, APP_CONFIG.travelCap),
+                jobId: job?.id,
+                mins,
                 notes: cols[9] || "",
                 isFavorite: false,
-              };
-              newShifts.push(newShift);
+              });
             });
-            
+
             if (newShifts.length > 0) {
               setShifts(prev => [...newShifts, ...prev]);
-              alert(`✅ נוספו ${newShifts.length} משמרות בהצלחה!`);
             }
+            alert(newShifts.length > 0
+              ? `✅ נוספו ${newShifts.length} משמרות${skipped ? ` (${skipped} שורות דולגו: כפולות או לא תקינות)` : ""}`
+              : "לא נמצאו משמרות תקינות לייבוא. יש לייבא קובץ שיוצא מהאפליקציה (תאריך בפורמט YYYY-MM-DD).");
           } catch (err) {
             alert("❌ שגיאה בייבוא הקובץ");
           }
         };
         reader.readAsText(file);
+        input.value = ""; // allow re-importing the same file
       }
 
       function fmtElapsed(secs) {
@@ -347,6 +398,8 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
       }
 
       const exportToPDF = () => {
+        if (!window.html2canvas || !window.jspdf) { alert("ספריות ה-PDF לא נטענו. בדוק חיבור לאינטרנט ונסה שוב."); return; }
+        if (!monthShifts.length) { alert("אין משמרות בחודש הנבחר לייצוא"); return; }
         const div = document.createElement("div");
         div.style.position = "absolute";
         div.style.left = "-9999px";
@@ -360,7 +413,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         let html = `
           <div style="border-bottom: 2px solid #e5e7eb; padding-bottom: 20px; margin-bottom: 25px; text-align: center;">
             <h1 style="margin: 0; font-size: 26px; color: #111827; font-weight: 700;">דוח משמרות &mdash; ${monthLabel(monthFilter)}</h1>
-            ${jobFilter !== "all" ? `<p style="margin: 6px 0 0 0; font-size: 16px; color: #6b7280;">${jobName(jobFilter)}</p>` : ''}
+            ${jobFilter !== "all" ? `<p style="margin: 6px 0 0 0; font-size: 16px; color: #6b7280;">${escapeHtml(jobName(jobFilter))}</p>` : ''}
           </div>
           <div style="display: flex; justify-content: space-between; gap: 12px; margin-bottom: 25px;">
             <div style="flex: 1; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; text-align: center;">
@@ -408,7 +461,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
               <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">${s.breakMin}'</td>
               <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">${fmtHours(s.mins)}</td>
               <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">₪${s.rate}</td>
-              <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">₪${s.travel}</td>
+              <td style="padding: 10px 12px; font-size: 13px; text-align: center; border-bottom: 1px solid #e5e7eb;">₪${travelOf(s)}</td>
               <td style="padding: 10px 12px; font-size: 13px; font-weight: bold; text-align: left; color: #0f172a; border-bottom: 1px solid #e5e7eb;">₪${Math.round(payOf(s))}</td>
             </tr>
           `;
@@ -418,20 +471,34 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         div.innerHTML = html;
         document.body.appendChild(div);
 
-        html2canvas(div, { scale: 2 }).then(canvas => {
-          const imgData = canvas.toDataURL("image/png");
+        window.html2canvas(div, { scale: 2, backgroundColor: "#ffffff" }).then(canvas => {
           const pdf = new window.jspdf.jsPDF("p", "mm", "a4");
           const pdfWidth = pdf.internal.pageSize.getWidth();
-          const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-          pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+          const pageHeight = pdf.internal.pageSize.getHeight();
+          const imgHeight = (canvas.height * pdfWidth) / canvas.width;
+          const imgData = canvas.toDataURL("image/png");
+          // slice the tall image over as many A4 pages as needed
+          let remaining = imgHeight;
+          let position = 0;
+          pdf.addImage(imgData, "PNG", 0, position, pdfWidth, imgHeight);
+          remaining -= pageHeight;
+          while (remaining > 0) {
+            position -= pageHeight;
+            pdf.addPage();
+            pdf.addImage(imgData, "PNG", 0, position, pdfWidth, imgHeight);
+            remaining -= pageHeight;
+          }
           pdf.save(`דוח-משמרות-${monthFilter}.pdf`);
-          document.body.removeChild(div);
+        }).catch(() => {
+          alert("❌ יצירת ה-PDF נכשלה");
+        }).finally(() => {
+          if (div.parentNode) div.parentNode.removeChild(div);
         });
       };
 
       const sorted = useMemo(
         () => [...shifts].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.start.localeCompare(a.start))),
-        [shifts]
+        [shifts, travelMap]
       );
 
       const jobFiltered = useMemo(
@@ -455,7 +522,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         monthShifts.forEach((s) => {
           mins += s.mins;
           hourly += (s.mins / 60) * s.rate;
-          travel += s.travel || 0;
+          travel += travelOf(s);
           pay += payOf(s);
         });
         return { mins, pay, hourly, travel, count: monthShifts.length };
@@ -531,7 +598,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
       }, [shifts, favorites]);
 
       useEffect(() => {
-        if (loaded && monthlyGoal > 0 && monthTotals.pay >= monthlyGoal && !confettiShown.includes(monthFilter)) {
+        if (loaded && monthlyGoal > 0 && monthFilter === todayISO().slice(0, 7) && monthTotals.pay >= monthlyGoal && !confettiShown.includes(monthFilter)) {
           setShowConfetti(true);
           setConfettiShown(prev => [...prev, monthFilter]);
         }
@@ -544,10 +611,8 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
           if (aRes && aRes.value) accs = JSON.parse(aRes.value);
         } catch(e) {}
         if (!accs.length) {
-          accs = [
-            { id: "acc1", name: "חשבון עו״ש", type: "bank", balance: 5000, notes: "בנק עיקרי" },
-            { id: "acc2", name: "ארנק מזומן", type: "cash", balance: 350, notes: "מזומן בארנק" }
-          ];
+          // no accounts yet: offer a single empty default account (it is only saved once a deposit is confirmed)
+          accs = [{ id: "acc1", name: "חשבון עו״ש", type: "bank", balance: 0, notes: "" }];
         }
         setTransferAccounts(accs);
         const defaultAcc = accs.find(a => a.type === "bank") || accs[0];
@@ -567,14 +632,6 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
         const targetAcc = transferAccounts.find(a => a.id === transferAccountId);
         if (!targetAcc) return;
 
-        const updatedAccounts = transferAccounts.map(a => {
-          if (a.id === transferAccountId) {
-            return { ...a, balance: (Number(a.balance) || 0) + amt };
-          }
-          return a;
-        });
-        await windowStorage.set(ACCOUNTS_KEY, JSON.stringify(updatedAccounts)).catch(() => {});
-
         let txs = [];
         try {
           const tRes = await windowStorage.get(FINANCE_TRANSACTIONS_KEY);
@@ -583,16 +640,31 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
 
         const [y, m] = monthFilter.split("-").map(Number);
         const monthName = HE_MONTHS[m - 1] || monthFilter;
+        const title = `משכורת ${monthName} ${y}`;
+        if (txs.some(t => t.category === "משכורת" && (t.title || t.description) === title)) {
+          if (!window.confirm("כבר הופקד שכר לחודש הזה. להפקיד שוב?")) return;
+        }
+
+        const updatedAccounts = transferAccounts.map(a => (
+          a.id === transferAccountId ? { ...a, balance: (Number(a.balance) || 0) + amt } : a
+        ));
         const newTx = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-          title: `משכורת ${monthName} ${y}`,
+          id: newId(),
+          title,
           amount: amt,
           type: "income",
           category: "משכורת",
           date: transferDate || todayISO(),
-          notes: transferNotes || `הפקדת שכר ממשמרות ל${targetAcc.name}`
+          notes: transferNotes || `הפקדת שכר ממשמרות ל${targetAcc.name}`,
+          accountId: targetAcc.id
         };
-        await windowStorage.set(FINANCE_TRANSACTIONS_KEY, JSON.stringify([newTx, ...txs])).catch(() => {});
+        try {
+          await windowStorage.set(ACCOUNTS_KEY, JSON.stringify(updatedAccounts));
+          await windowStorage.set(FINANCE_TRANSACTIONS_KEY, JSON.stringify([newTx, ...txs]));
+        } catch (e) {
+          alert("❌ שמירת ההפקדה נכשלה (אין מקום באחסון המקומי?)");
+          return;
+        }
 
         setShowConfetti(true);
         setTransferToast(`השכר בסך ${fmtMoney(amt)} הופקד בהצלחה ל${targetAcc.name}! 🎉`);
@@ -730,7 +802,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                   className="st-primary-btn" 
                   style={{ 
                     marginTop: 14, 
-                    background: "#4C7A92", 
+                    background: "#1435A9", 
                     padding: "10px 14px", 
                     fontSize: 13.5,
                     borderRadius: 12
@@ -798,10 +870,10 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                                   <div style={st.rowTime}>
                                     {s.start}–{s.end}
                                     {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
-                                    {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                    {travelOf(s) > 0 ? ` · נסיעות ${fmtMoney(travelOf(s))}` : ""}
                                     {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
                                   </div>
-                                  {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginTop: 4 }}>📝 {s.notes}</div>}
+                                  {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#94A3B8" : "#64748B", marginTop: 4 }}>📝 {s.notes}</div>}
                                 </div>
                                 <div style={st.rowRight}>
                                   <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
@@ -907,10 +979,10 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                                   <div style={st.rowTime}>
                                     {s.start}–{s.end}
                                     {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
-                                    {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                    {travelOf(s) > 0 ? ` · נסיעות ${fmtMoney(travelOf(s))}` : ""}
                                     {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
                                   </div>
-                                  {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginTop: 4 }}>📝 {s.notes}</div>}
+                                  {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#94A3B8" : "#64748B", marginTop: 4 }}>📝 {s.notes}</div>}
                                 </div>
                                 <div style={st.rowRight}>
                                   <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
@@ -941,14 +1013,14 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                 {view === "stats" && (
                   <div style={st.listSection}>
                     <div style={st.listTitle}>הכנסות ב-6 החודשים האחרונים</div>
-                    <div style={{ background: darkMode ? "#2C2D32" : "#FFFFFF", border: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}`, borderRadius: 16, padding: "16px 8px 6px" }}>
+                    <div style={{ background: darkMode ? "#17233D" : "#FFFFFF", border: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}`, borderRadius: 16, padding: "16px 8px 6px" }}>
                       <SimpleBarChart data={statsData} dark={darkMode} />
                     </div>
                     <button className="st-export-btn" onClick={exportToPDF}>
-                      <Download size={16} /> ייצוא דוח משמרות לחודש נוכחי (PDF)
+                      <Download size={16} /> ייצוא דוח משמרות לחודש הנבחר (PDF)
                     </button>
-                    <button className="st-export-btn" onClick={exportShiftsToCSV}>
-                      <Download size={16} /> ייצוא משמרות ל-CSV
+                    <button className="st-export-btn" onClick={() => exportShiftsToCSV("month")}>
+                      <Download size={16} /> ייצוא משמרות החודש הנבחר ל-CSV
                     </button>
                     <label className="st-export-btn" style={{ cursor: "pointer", background: darkMode ? "rgba(20,53,169,0.2)" : "#EEF4FF", color: darkMode ? "#93C5FD" : "#1435A9", border: `1.5px solid #1435A9`, justifyContent: "center" }}>
                       <Upload size={16} /> יבוא משמרות מ-CSV
@@ -1006,10 +1078,10 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                                 <div style={st.rowTime}>
                                   {s.start}–{s.end}
                                   {s.breakMin > 0 ? ` · הפסקה ${s.breakMin} ד'` : ""}
-                                  {s.travel > 0 ? ` · נסיעות ${fmtMoney(s.travel)}` : ""}
+                                  {travelOf(s) > 0 ? ` · נסיעות ${fmtMoney(travelOf(s))}` : ""}
                                   {jobs.length > 1 ? ` · ${jobName(s.jobId)}` : ""}
                                 </div>
-                                {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginTop: 4 }}>📝 {s.notes}</div>}
+                                {s.notes && <div style={{ fontSize: 12, color: darkMode ? "#94A3B8" : "#64748B", marginTop: 4 }}>📝 {s.notes}</div>}
                               </div>
                               <div style={st.rowRight}>
                                 <div style={st.rowPay}>{fmtMoney(payOf(s))}</div>
@@ -1036,7 +1108,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
               </div>
 
               <div style={st.footer}>
-                <Coins size={14} color={darkMode ? "#8B8F96" : "#9AA1AC"} />
+                <Coins size={14} color={darkMode ? "#94A3B8" : "#64748B"} />
                 <span>סה״כ מכל הזמנים: <b style={{ color: darkMode ? '#FBBF24' : '#1435A9' }}>{fmtMoney(allTimeTotals.pay)}</b> · {allTimeTotals.count} משמרות</span>
               </div>
               <div style={{ height: 180 }} />
@@ -1054,7 +1126,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
               </button>
               <button 
                 className="st-tab" 
-                style={{ color: darkMode ? '#8B8F96' : '#9AA1AC' }}
+                style={{ color: darkMode ? '#94A3B8' : '#64748B' }}
                 onClick={() => onBackToHome("landing")}
               >
                 <Home size={20} />
@@ -1063,33 +1135,33 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
             </div>
 
             <div style={st.bottomNav}>
-              <button className="st-tab" style={{ color: view === "list" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("list")}>
+              <button className="st-tab" style={{ color: view === "list" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#94A3B8" : "#64748B") }} onClick={() => setView("list")}>
                 <List size={19} />רשימה
               </button>
-              <button className="st-tab" style={{ color: view === "calendar" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("calendar")}>
+              <button className="st-tab" style={{ color: view === "calendar" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#94A3B8" : "#64748B") }} onClick={() => setView("calendar")}>
                 <Calendar size={19} />לוח שנה
               </button>
-              <button className="st-tab" style={{ color: view === "weekly" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("weekly")}>
+              <button className="st-tab" style={{ color: view === "weekly" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#94A3B8" : "#64748B") }} onClick={() => setView("weekly")}>
                 <TrendingUp size={19} />שבועי
               </button>
-              <button className="st-tab" style={{ color: view === "favorites" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("favorites")}>
+              <button className="st-tab" style={{ color: view === "favorites" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#94A3B8" : "#64748B") }} onClick={() => setView("favorites")}>
                 <Heart size={19} />אהובות
               </button>
-              <button className="st-tab" style={{ color: view === "stats" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#8B8F96" : "#9AA1AC") }} onClick={() => setView("stats")}>
+              <button className="st-tab" style={{ color: view === "stats" ? (darkMode ? "#93C5FD" : "#1435A9") : (darkMode ? "#94A3B8" : "#64748B") }} onClick={() => setView("stats")}>
                 <BarChart3 size={19} />סטטיסטיקה
               </button>
             </div>
 
             {liveShift ? (
-              <button className="st-fab-stop" style={{ position: "absolute", bottom: 124, left: 20, zIndex: 25 }} onClick={stopLiveShift}>
+              <button className="st-fab-stop" style={{ position: "fixed", bottom: 124, left: "max(20px, calc(50% - 210px))", zIndex: 25 }} onClick={stopLiveShift}>
                 <Square size={22} fill="currentColor" />
               </button>
             ) : (
               <>
-                <button className="st-fab-timer" style={{ position: "absolute", bottom: 188, left: 20, zIndex: 25 }} onClick={startLiveShift} title="התחל משמרת חיה">
+                <button className="st-fab-timer" style={{ position: "fixed", bottom: 188, left: "max(20px, calc(50% - 210px))", zIndex: 25 }} onClick={startLiveShift} title="התחל משמרת חיה">
                   <Play size={18} fill="currentColor" />
                 </button>
-                <button className="st-fab" style={{ position: "absolute", bottom: 124, left: 20, zIndex: 25 }} onClick={openAddSheet}>
+                <button className="st-fab" style={{ position: "fixed", bottom: 124, left: "max(20px, calc(50% - 210px))", zIndex: 25 }} onClick={openAddSheet}>
                   <Plus size={26} />
                 </button>
               </>
@@ -1140,8 +1212,8 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                     </div>
                   </div>
                   <div style={st.sheetField}>
-                    <label style={st.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />החזר נסיעות (₪, מקסימום 22.6)</label>
-                    <input type="number" min="0" max="22.6" step="0.1" className="st-input" value={form.travel} onChange={(e) => setForm({ ...form, travel: Math.min(Number(e.target.value) || 0, 22.6).toString() })} />
+                    <label style={st.fieldLabel}><Car size={12} style={{ verticalAlign: "-2px", marginLeft: 4 }} />{`החזר נסיעות (₪, מקסימום ${APP_CONFIG.travelCap}${APP_CONFIG.travelCapPerDay ? " ליום" : ""})`}</label>
+                    <input type="number" min="0" max={APP_CONFIG.travelCap} step="0.1" className="st-input" value={form.travel} onChange={(e) => setForm({ ...form, travel: Math.min(Number(e.target.value) || 0, APP_CONFIG.travelCap).toString() })} />
                   </div>
 
                   <div style={st.sheetField}>
@@ -1155,9 +1227,9 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                     />
                   </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}` }}>
                     <button className={`st-toggle ${form.isFavorite ? 'st-toggle-on' : ''}`} onClick={() => setForm({ ...form, isFavorite: !form.isFavorite })}></button>
-                    <span style={{ fontWeight: 600, color: darkMode ? '#E4E5E9' : '#1E2430' }}>⭐ הוסף לאהובות</span>
+                    <span style={{ fontWeight: 600, color: darkMode ? '#F8FAFC' : '#0F172A' }}>⭐ הוסף לאהובות</span>
                   </div>
 
                   <button className="st-primary-btn" onClick={saveShift}>
@@ -1183,10 +1255,10 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                     <button className="st-icon-btn" onClick={() => setSettingsOpen(false)}><X size={17} /></button>
                   </div>
                   
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, paddingBottom: 16, borderBottom: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, paddingBottom: 16, borderBottom: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}` }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {darkMode ? <Moon size={20} color="#E4E5E9" /> : <Sun size={20} color="#1E2430" />}
-                      <span style={{ fontWeight: 600, color: darkMode ? '#E4E5E9' : '#1E2430' }}>מצב לילה</span>
+                      {darkMode ? <Moon size={20} color="#F8FAFC" /> : <Sun size={20} color="#0F172A" />}
+                      <span style={{ fontWeight: 600, color: darkMode ? '#F8FAFC' : '#0F172A' }}>מצב לילה</span>
                     </div>
                     <div className={`st-toggle ${darkMode ? 'st-toggle-on' : ''}`} onClick={() => setDarkMode(!darkMode)}></div>
                   </div>
@@ -1200,7 +1272,7 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                     <input type="number" min="0" max="100" className="st-input" value={taxPercent} onChange={(e) => setTaxPercent(Number(e.target.value))} />
                   </div>
 
-                  <div style={{ ...st.fieldLabel, marginTop: 14, marginBottom: 8, fontSize: 13, fontWeight: 700, color: darkMode ? '#E4E5E9' : '#1E2430' }}>
+                  <div style={{ ...st.fieldLabel, marginTop: 14, marginBottom: 8, fontSize: 13, fontWeight: 700, color: darkMode ? '#F8FAFC' : '#0F172A' }}>
                     <Briefcase size={13} style={{ verticalAlign: "-2px", marginLeft: 4 }} />מקומות עבודה
                   </div>
                   {jobs.map((j) => (
@@ -1223,29 +1295,29 @@ function ShiftTracker({ onBackToHome, darkMode, setDarkMode, events = [], setEve
                           <input type="number" min="0" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.rate} onChange={(e) => updateJobField(j.id, "rate", Number(e.target.value))} />
                         </div>
                         <div style={{ flex: 1 }}>
-                          <label style={{ ...st.fieldLabel, fontSize: 11 }}>נסיעות ₪ (מקס 22.6)</label>
-                          <input type="number" min="0" max="22.6" step="0.1" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.travel} onChange={(e) => updateJobField(j.id, "travel", Math.min(Number(e.target.value) || 0, 22.6))} />
+                          <label style={{ ...st.fieldLabel, fontSize: 11 }}>{`נסיעות ₪ (מקס ${APP_CONFIG.travelCap})`}</label>
+                          <input type="number" min="0" max={APP_CONFIG.travelCap} step="0.1" className="st-input" style={{ padding: "7px 10px", fontSize: 13 }} value={j.travel} onChange={(e) => updateJobField(j.id, "travel", Math.min(Number(e.target.value) || 0, APP_CONFIG.travelCap))} />
                         </div>
                       </div>
                     </div>
                   ))}
 
-                  <div className="st-jobrow" style={{ background: darkMode ? "#2C2D32" : "#FBF9F5" }}>
-                    <div style={{ fontSize: 12, color: darkMode ? "#8B8F96" : "#9AA1AC", marginBottom: 8 }}>הוספת מקום עבודה חדש</div>
+                  <div className="st-jobrow" style={{ background: darkMode ? "#17233D" : "#F1F5F9" }}>
+                    <div style={{ fontSize: 12, color: darkMode ? "#94A3B8" : "#64748B", marginBottom: 8 }}>הוספת מקום עבודה חדש</div>
                     <input
                       className="st-input" placeholder="שם מקום העבודה" style={{ marginBottom: 8 }}
                       value={newJob.name} onChange={(e) => setNewJob({ ...newJob, name: e.target.value })}
                     />
                     <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
                       <input type="number" min="0" className="st-input" placeholder="תעריף ₪/ש׳" value={newJob.rate} onChange={(e) => setNewJob({ ...newJob, rate: e.target.value })} />
-                      <input type="number" min="0" max="22.6" step="0.1" className="st-input" placeholder="נסיעות ₪ (מקס 22.6)" value={newJob.travel} onChange={(e) => setNewJob({ ...newJob, travel: Math.min(Number(e.target.value) || 0, 22.6).toString() })} />
+                      <input type="number" min="0" max={APP_CONFIG.travelCap} step="0.1" className="st-input" placeholder={`נסיעות ₪ (מקס ${APP_CONFIG.travelCap})`} value={newJob.travel} onChange={(e) => setNewJob({ ...newJob, travel: Math.min(Number(e.target.value) || 0, APP_CONFIG.travelCap).toString() })} />
                     </div>
                     <button className="st-primary-btn" onClick={addJobHandler}><Plus size={16} />הוסף מקום עבודה</button>
                   </div>
 
-                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${darkMode ? '#333438' : '#EEE9DE'}` }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: darkMode ? '#E4E5E9' : '#1E2430', marginBottom: 10 }}>💾 ניהול נתונים</div>
-                    <button className="st-export-btn" onClick={exportShiftsToCSV} style={{ marginTop: 8 }}>
+                  <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${darkMode ? '#22314E' : '#E2E8F0'}` }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: darkMode ? '#F8FAFC' : '#0F172A', marginBottom: 10 }}>💾 ניהול נתונים</div>
+                    <button className="st-export-btn" onClick={() => exportShiftsToCSV("all")} style={{ marginTop: 8 }}>
                       <Download size={16} /> ייצוא כל המשמרות ל-CSV
                     </button>
                     <label className="st-export-btn" style={{ cursor: "pointer", marginTop: 8, background: darkMode ? "rgba(20,53,169,0.2)" : "#EEF4FF", color: darkMode ? "#93C5FD" : "#1435A9", border: `1.5px solid #1435A9`, justifyContent: "center", marginBottom: 0 }}>
