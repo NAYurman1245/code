@@ -20,6 +20,24 @@ function listLocalCloudKeys() {
   return out;
 }
 
+// Merge used when a device that already holds data from before accounts existed signs in for the first time.
+// Never lets a nearly-empty cloud copy (e.g. defaults written by another device) overwrite real local data.
+function mergeCloudValues(cloudVal, localVal) {
+  const empty = (v) => v == null || ["", "[]", "{}", "null", "0", "false"].includes(String(v).trim());
+  if (cloudVal === localVal) return cloudVal;
+  if (empty(cloudVal)) return localVal;
+  if (empty(localVal)) return cloudVal;
+  try {
+    const a = JSON.parse(cloudVal), b = JSON.parse(localVal);
+    const isRows = (arr) => Array.isArray(arr) && arr.every(x => x && typeof x === "object" && x.id !== undefined);
+    if (isRows(a) && isRows(b)) {
+      const ids = new Set(a.map(x => x.id));
+      return JSON.stringify([...a, ...b.filter(x => !ids.has(x.id))]); // union by id
+    }
+  } catch (e) {}
+  return cloudVal;
+}
+
 const Cloud = (() => {
   const cfg = window.FIREBASE_CONFIG || {};
   const enabled = !!(cfg.apiKey && window.firebase);
@@ -115,11 +133,21 @@ const Cloud = (() => {
   }
 
   api.signOut = async () => {
-    await flush();
-    uid = null;
-    if (unsubConfig) { unsubConfig(); unsubConfig = null; }
-    clearLocalAppKeys();                  // the next person on this device must not see this data
-    nativeRemove.call(localStorage, CLOUD_OWNER_KEY);
+    // Local data is wiped ONLY when this device is fully synced to the cloud copy.
+    // If the session never got established (e.g. Firestore unreachable) or changes are still pending,
+    // the local data may be the only copy, so it is kept.
+    if (uid) {
+      await flush();
+      if (queue.size) {
+        const e = new Error("unsynced");
+        e.code = "unsynced";
+        throw e;
+      }
+      if (unsubConfig) { unsubConfig(); unsubConfig = null; }
+      uid = null;
+      clearLocalAppKeys();                // the next person on this device must not see this data
+      nativeRemove.call(localStorage, CLOUD_OWNER_KEY);
+    }
     await auth.signOut();
   };
 
@@ -141,22 +169,38 @@ const Cloud = (() => {
     const isAdmin = api.isAdminUser(fbUser);
     if (profile.disabled && !isAdmin) return { profile, isAdmin, disabled: true };
 
-    // --- pull cloud data into localStorage ---
+    // --- sync cloud <-> localStorage ---
+    //  * first sign-in on a device with pre-account data ("legacy"): MERGE, never discard local data
+    //  * returning user (same account): cloud is the source of truth
+    //  * leftovers of a different account: discarded
     const owner = localStorage.getItem(CLOUD_OWNER_KEY);
-    const localEntries = listLocalCloudKeys().map(k => [k, localStorage.getItem(k)]);
+    const local = {};
+    listLocalCloudKeys().forEach(k => { local[k] = localStorage.getItem(k); });
     const cloudSnap = await kvCol(fbUser.uid).get();
+    const cloud = {};
+    cloudSnap.docs.forEach(d => { const x = d.data(); const k = x.key || d.id; if (isCloudKey(k)) cloud[k] = String(x.value); });
+    const legacy = !owner;
+    const foreign = !!owner && owner !== fbUser.uid;
+    const result = {};
+    const toUpload = [];
+    new Set([...Object.keys(cloud), ...(foreign ? [] : Object.keys(local))]).forEach(k => {
+      const c = cloud[k];
+      const l = foreign ? undefined : local[k];
+      let v;
+      if (l === undefined) v = c;
+      else if (c === undefined) v = l;
+      else if (legacy) v = mergeCloudValues(c, l);
+      else v = c;
+      result[k] = v;
+      if (v !== c) toUpload.push(k);
+    });
     suspended = true;
     try {
       listLocalCloudKeys().forEach(k => nativeRemove.call(localStorage, k));
-      if (cloudSnap.empty && localEntries.length && (!owner || owner === fbUser.uid)) {
-        // first sign-in on a device that already had local data: adopt it into this account
-        localEntries.forEach(([k, v]) => nativeSet.call(localStorage, k, v));
-        localEntries.forEach(([k, v]) => queue.set(k, v));
-      } else {
-        cloudSnap.docs.forEach(d => { const x = d.data(); const k = x.key || d.id; if (isCloudKey(k)) nativeSet.call(localStorage, k, String(x.value)); });
-      }
+      Object.entries(result).forEach(([k, v]) => nativeSet.call(localStorage, k, v));
       nativeSet.call(localStorage, CLOUD_OWNER_KEY, fbUser.uid);
     } finally { suspended = false; }
+    toUpload.forEach(k => queue.set(k, result[k]));
     uid = fbUser.uid;
     if (queue.size) timer = setTimeout(flush, 500);
 

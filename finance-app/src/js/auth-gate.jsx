@@ -51,7 +51,12 @@ function AuthGate({ children }) {
     catch (e) { if (!e || e.code !== "auth/popup-closed-by-user") setError("ההתחברות נכשלה: " + (e && e.message ? e.message : e)); }
     setBusy(false);
   };
-  const signOut = async () => { try { await Cloud.signOut(); } catch (e) {} };
+  const signOut = async () => {
+    try { await Cloud.signOut(); }
+    catch (e) {
+      if (e && e.code === "unsynced") alert("יש שינויים שעדיין לא נשמרו בענן, ולכן ההתנתקות נעצרה כדי לא לאבד אותם. בדוק חיבור לאינטרנט ונסה שוב בעוד רגע.");
+    }
+  };
 
   const btn = { background: "#1435A9", color: "#fff", border: "none", borderRadius: 12, padding: "13px 16px", fontFamily: "inherit", fontWeight: 700, fontSize: 15, cursor: "pointer", width: "100%" };
   const muted = dark ? "#94A3B8" : "#64748B";
